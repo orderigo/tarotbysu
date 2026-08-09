@@ -155,14 +155,26 @@ const start360TourMode = () => {
   overlay.className = 'tour360'
   overlay.innerHTML = `
     <canvas class="tour360__canvas" aria-label="360 Tour Mode panorama viewer"></canvas>
-    <div class="tour360__hud tour360__hud--collapsed">
+    <header class="tour360__top-header" aria-label="360 Tour Mode header">
+      <a class="tour360__brand" href="#tour360-controls">Portal World</a>
+      <div class="tour360__menu">
+        <button class="tour360__menu-toggle" type="button" aria-expanded="false" aria-controls="tour360-menu-list">Menu Control</button>
+        <div class="tour360__menu-list" id="tour360-menu-list" hidden>
+          <button type="button">Login</button>
+          <button type="button">Profile</button>
+          <button type="button">Plan</button>
+          <button type="button">Partner</button>
+        </div>
+      </div>
+    </header>
+    <div class="tour360__hud tour360__hud--expanded" id="tour360-controls">
       <div class="tour360__header">
         <div>
         <p class="tour360__eyebrow">360 Tour Mode</p>
         <h1>360 Tour without 8th Wall AR</h1>
         <p>Touch drag နဲ့ 360 view ကို လှည့်ကြည့်နိုင်ပြီး phone gyro ကိုလည်း အသုံးပြုနိုင်ပါတယ်။</p>
         </div>
-        <button class="tour360__toggle" type="button" aria-expanded="false">Controls</button>
+        <button class="tour360__toggle" type="button" aria-expanded="true">Hide</button>
       </div>
       <div class="tour360__content">
       <div class="tour360__actions">
@@ -185,6 +197,8 @@ const start360TourMode = () => {
   const download = overlay.querySelector('.tour360__download')
   const hud = overlay.querySelector('.tour360__hud')
   const tourToggle = overlay.querySelector('.tour360__toggle')
+  const menuToggle = overlay.querySelector('.tour360__menu-toggle')
+  const menuList = overlay.querySelector('.tour360__menu-list')
   const renderer = new THREE.WebGLRenderer({canvas, antialias: true, preserveDrawingBuffer: true})
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2))
   renderer.outputColorSpace = THREE.SRGBColorSpace
@@ -239,6 +253,12 @@ const start360TourMode = () => {
 
   tourToggle.addEventListener('click', () => {
     setTourControlsExpanded(!hud.classList.contains('tour360__hud--expanded'))
+  })
+
+  menuToggle.addEventListener('click', () => {
+    const expanded = menuList.hidden
+    menuList.hidden = !expanded
+    menuToggle.setAttribute('aria-expanded', String(expanded))
   })
 
   overlay.querySelector('[data-tour-guide]').addEventListener('click', guide.start)
