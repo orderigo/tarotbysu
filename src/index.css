@@ -1285,3 +1285,156 @@ body {
     flex: 1 1 auto;
   }
 }
+
+/* Compact, scrollable mobile controls for AR Portal and 360 Tour modes. */
+.portal-panel {
+  top: auto;
+  max-height: min(68vh, 560px);
+  overflow: hidden;
+  padding: 10px;
+  border-radius: 20px;
+}
+
+.portal-panel__header,
+.tour360__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.portal-panel__title {
+  min-width: 0;
+}
+
+.portal-panel__toggle,
+.portal-panel__tour,
+.tour360__toggle {
+  flex: none;
+  min-height: 38px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  border-radius: 999px;
+  padding: 8px 12px;
+  color: #eafdff;
+  font: inherit;
+  font-size: 0.78rem;
+  font-weight: 900;
+  background: rgba(124, 224, 255, 0.16);
+  cursor: pointer;
+}
+
+.portal-panel__content,
+.tour360__content {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+}
+
+.portal-panel--collapsed {
+  width: min(92vw, 340px);
+}
+
+.portal-panel--collapsed .portal-panel__content {
+  display: none;
+}
+
+.portal-panel--collapsed .portal-panel__header h1 {
+  font-size: 1rem;
+}
+
+.portal-panel--expanded {
+  width: min(94vw, 480px);
+}
+
+.portal-panel--expanded .portal-panel__content {
+  display: grid;
+  max-height: calc(min(68vh, 560px) - 64px);
+  gap: 10px;
+  margin-top: 10px;
+  padding-right: 4px;
+}
+
+.portal-panel--expanded .portal-panel__tracking {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.portal-panel--expanded .portal-panel__tracking p {
+  grid-column: 1 / -1;
+}
+
+.portal-panel--expanded .portal-panel__tracking button,
+.portal-panel__tour {
+  width: 100%;
+  min-height: 40px;
+}
+
+.portal-panel__tour {
+  color: #211102;
+  background: linear-gradient(135deg, #ffd67e, #ff8f2e);
+}
+
+.tour360__hud {
+  max-height: min(58vh, 460px);
+  overflow: hidden;
+  padding: 12px;
+}
+
+.tour360__header > div {
+  min-width: 0;
+}
+
+.tour360__hud--collapsed {
+  width: min(92vw, 360px);
+}
+
+.tour360__hud--collapsed .tour360__content,
+.tour360__hud--collapsed .tour360__header p:not(.tour360__eyebrow) {
+  display: none;
+}
+
+.tour360__hud--collapsed .tour360__header h1 {
+  font-size: 1rem;
+}
+
+.tour360__hud--expanded .tour360__content {
+  display: grid;
+  max-height: calc(min(58vh, 460px) - 70px);
+  gap: 10px;
+  margin-top: 10px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+}
+
+@media (max-width: 720px) {
+  .portal-panel {
+    bottom: max(10px, env(safe-area-inset-bottom));
+    max-height: 54vh;
+  }
+
+  .portal-panel--expanded .portal-panel__content {
+    max-height: calc(54vh - 60px);
+  }
+
+  .portal-panel--expanded .portal-panel__tracking,
+  .portal-voice,
+  .portal-photo {
+    grid-template-columns: 1fr;
+  }
+
+  .portal-photo {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .tour360__hud {
+    right: auto;
+    max-height: 46vh;
+  }
+
+  .tour360__hud--expanded .tour360__content {
+    max-height: calc(46vh - 64px);
+  }
+}

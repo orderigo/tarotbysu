@@ -155,12 +155,16 @@ const start360TourMode = () => {
   overlay.className = 'tour360'
   overlay.innerHTML = `
     <canvas class="tour360__canvas" aria-label="360 Tour Mode panorama viewer"></canvas>
-    <div class="tour360__hud">
-      <div>
+    <div class="tour360__hud tour360__hud--collapsed">
+      <div class="tour360__header">
+        <div>
         <p class="tour360__eyebrow">360 Tour Mode</p>
         <h1>360 Tour without 8th Wall AR</h1>
         <p>Touch drag နဲ့ 360 view ကို လှည့်ကြည့်နိုင်ပြီး phone gyro ကိုလည်း အသုံးပြုနိုင်ပါတယ်။</p>
+        </div>
+        <button class="tour360__toggle" type="button" aria-expanded="false">Controls</button>
       </div>
+      <div class="tour360__content">
       <div class="tour360__actions">
         <button type="button" data-tour-guide>Tour Guide</button>
         <button type="button" data-tour-next>Next Guide</button>
@@ -170,6 +174,7 @@ const start360TourMode = () => {
       </div>
       <p class="tour360__status" aria-live="polite">Drag to look around. Tap Tour Guide for Myanmar narration.</p>
       <a class="tour360__download" href="#" download="360-tour-capture.png" hidden>Download photo</a>
+      </div>
     </div>
   `
   document.body.appendChild(overlay)
@@ -178,6 +183,8 @@ const start360TourMode = () => {
   const canvas = overlay.querySelector('canvas')
   const status = overlay.querySelector('.tour360__status')
   const download = overlay.querySelector('.tour360__download')
+  const hud = overlay.querySelector('.tour360__hud')
+  const tourToggle = overlay.querySelector('.tour360__toggle')
   const renderer = new THREE.WebGLRenderer({canvas, antialias: true, preserveDrawingBuffer: true})
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2))
   renderer.outputColorSpace = THREE.SRGBColorSpace
@@ -223,6 +230,17 @@ const start360TourMode = () => {
     lastY = event.clientY
   })
   canvas.addEventListener('pointerup', () => { dragging = false })
+  const setTourControlsExpanded = (expanded) => {
+    hud.classList.toggle('tour360__hud--expanded', expanded)
+    hud.classList.toggle('tour360__hud--collapsed', !expanded)
+    tourToggle.setAttribute('aria-expanded', String(expanded))
+    tourToggle.textContent = expanded ? 'Hide' : 'Controls'
+  }
+
+  tourToggle.addEventListener('click', () => {
+    setTourControlsExpanded(!hud.classList.contains('tour360__hud--expanded'))
+  })
+
   overlay.querySelector('[data-tour-guide]').addEventListener('click', guide.start)
   overlay.querySelector('[data-tour-next]').addEventListener('click', guide.next)
   overlay.querySelector('[data-gyro]').addEventListener('click', async () => {
@@ -319,20 +337,23 @@ const buildHomePage = ({onExplore, onVRMode, onInteractiveTour}) => {
 
 const buildPortalOverlay = () => {
   const panel = document.createElement('section')
-  panel.className = 'portal-panel portal-panel--expanded'
+  panel.className = 'portal-panel portal-panel--collapsed'
   panel.innerHTML = `
     <div class="portal-panel__header">
       <span class="portal-panel__status"></span>
-      <div>
+      <div class="portal-panel__title">
         <p class="portal-panel__eyebrow">Portal Controls</p>
         <h1>Door Portal</h1>
       </div>
+      <button class="portal-panel__toggle" type="button" aria-expanded="false">Controls</button>
     </div>
+    <div class="portal-panel__content">
     <div class="portal-panel__tracking">
       <p>8th Wall Ground Tracking: <strong>Stable</strong> <span>\u2014 choose a ground point</span></p>
       <button class="portal-panel__recenter" type="button">Choose ground point</button>
       <button class="portal-panel__open" type="button">Open Portal</button>
       <button class="portal-panel__capture" type="button" disabled>Take Portal Photo</button>
+      <button class="portal-panel__tour" type="button">360 Tour Mode</button>
     </div>
     <div class="portal-voice" data-state="idle">
       <div>
@@ -354,10 +375,13 @@ const buildPortalOverlay = () => {
       <span>Move your phone, tap the animated ground point position, then press Open Portal.</span>
       <meter min="0" max="1" value="1"></meter>
     </div>
+    </div>
   `
   document.body.appendChild(panel)
 
   const tracking = panel.querySelector('.portal-panel__tracking')
+  const toggleButton = panel.querySelector('.portal-panel__toggle')
+  const tourButton = panel.querySelector('.portal-panel__tour')
   const recenterButton = panel.querySelector('.portal-panel__recenter')
   const openButton = panel.querySelector('.portal-panel__open')
   const captureButton = panel.querySelector('.portal-panel__capture')
@@ -385,6 +409,24 @@ const buildPortalOverlay = () => {
       while (voiceTranscript.children.length > 5) voiceTranscript.firstElementChild.remove()
       voiceTranscript.scrollTop = voiceTranscript.scrollHeight
     },
+  })
+
+  const setControlsExpanded = (expanded) => {
+    panel.classList.toggle('portal-panel--expanded', expanded)
+    panel.classList.toggle('portal-panel--collapsed', !expanded)
+    toggleButton.setAttribute('aria-expanded', String(expanded))
+    toggleButton.textContent = expanded ? 'Hide' : 'Controls'
+  }
+
+  toggleButton.addEventListener('click', () => {
+    setControlsExpanded(!panel.classList.contains('portal-panel--expanded'))
+  })
+
+  tourButton.addEventListener('click', () => {
+    try { window.XR8?.stop?.() } catch (error) { console.warn('Unable to stop XR session before tour mode', error) }
+    panel.remove()
+    document.body.classList.remove('original-portal-active')
+    start360TourMode()
   })
 
   recenterButton.addEventListener('click', () => {
@@ -466,7 +508,7 @@ const buildPortalOverlay = () => {
       photoDownload.href = event.detail.url
       photoDownload.download = event.detail.filename || 'portal-360-photo.png'
       photoDownload.hidden = false
-      panel.classList.add('portal-panel--expanded')
+      setControlsExpanded(true)
       photoStatus.textContent = 'Photo ready. Tap Download photo to save your portal shot.'
       voiceAgent.announcePhotoReady()
       return
