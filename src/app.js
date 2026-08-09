@@ -155,25 +155,26 @@ const start360TourMode = () => {
   overlay.className = 'tour360'
   overlay.innerHTML = `
     <canvas class="tour360__canvas" aria-label="360 Tour Mode panorama viewer"></canvas>
-    <div class="tour360__hud tour360__hud--expanded">
+    <header class="tour360__top-header" aria-label="360 Tour Mode header">
+      <a class="tour360__brand" href="#tour360-controls">Portal World</a>
+      <div class="tour360__menu">
+        <button class="tour360__menu-toggle" type="button" aria-expanded="false" aria-controls="tour360-menu-list">Menu Control</button>
+        <div class="tour360__menu-list" id="tour360-menu-list" hidden>
+          <button type="button">Login</button>
+          <button type="button">Profile</button>
+          <button type="button">Plan</button>
+          <button type="button">Partner</button>
+        </div>
+      </div>
+    </header>
+    <div class="tour360__hud tour360__hud--expanded" id="tour360-controls">
       <div class="tour360__header">
         <div>
         <p class="tour360__eyebrow">360 Tour Mode</p>
         <h1>360 Tour without 8th Wall AR</h1>
         <p>Touch drag နဲ့ 360 view ကို လှည့်ကြည့်နိုင်ပြီး phone gyro ကိုလည်း အသုံးပြုနိုင်ပါတယ်။</p>
         </div>
-        <div class="tour360__header-actions">
-          <div class="tour360__menu">
-            <button class="tour360__menu-toggle" type="button" aria-expanded="false" aria-controls="tour360-menu-list">Menu Control</button>
-            <div class="tour360__menu-list" id="tour360-menu-list" hidden>
-              <button type="button">Login</button>
-              <button type="button">Profile</button>
-              <button type="button">Plan</button>
-              <button type="button">Partner</button>
-            </div>
-          </div>
-          <button class="tour360__toggle" type="button" aria-expanded="true">Hide</button>
-        </div>
+        <button class="tour360__toggle" type="button" aria-expanded="true">Hide</button>
       </div>
       <div class="tour360__content">
       <div class="tour360__actions">
