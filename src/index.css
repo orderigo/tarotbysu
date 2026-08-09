@@ -1176,3 +1176,112 @@ body {
 .portal-panel:not(.portal-panel--expanded) .portal-photo {
   display: none;
 }
+
+.tour360-active {
+  overflow: hidden;
+}
+
+.tour360 {
+  position: fixed;
+  inset: 0;
+  z-index: 45;
+  overflow: hidden;
+  color: #f7fbff;
+  background: #020617;
+}
+
+.tour360__canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  outline: none;
+  touch-action: none;
+}
+
+.tour360__hud {
+  position: absolute;
+  top: max(16px, env(safe-area-inset-top));
+  left: 50%;
+  display: grid;
+  width: min(94vw, 980px);
+  gap: 12px;
+  transform: translateX(-50%);
+  padding: 16px;
+  border: 1px solid rgba(124, 224, 255, 0.28);
+  border-radius: 24px;
+  background: linear-gradient(135deg, rgba(2, 6, 23, 0.78), rgba(15, 23, 42, 0.58));
+  box-shadow: 0 18px 70px rgba(0, 0, 0, 0.4), inset 0 0 36px rgba(124, 224, 255, 0.08);
+  backdrop-filter: blur(16px);
+}
+
+.tour360__eyebrow {
+  margin: 0 0 4px;
+  color: #8fffc4;
+  font-size: 0.72rem;
+  font-weight: 900;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+}
+
+.tour360__hud h1,
+.tour360__hud p {
+  margin: 0;
+}
+
+.tour360__hud h1 {
+  font-size: clamp(1.4rem, 4vw, 2.35rem);
+}
+
+.tour360__hud p {
+  color: #d9e6ff;
+  font-size: 0.92rem;
+  line-height: 1.45;
+}
+
+.tour360__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.tour360__actions button,
+.tour360__download {
+  min-height: 42px;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  border-radius: 999px;
+  padding: 10px 14px;
+  color: #eafdff;
+  font: inherit;
+  font-weight: 850;
+  text-decoration: none;
+  background: rgba(124, 224, 255, 0.14);
+  cursor: pointer;
+}
+
+.tour360__actions [data-capture],
+.tour360__download {
+  color: #02111f;
+  background: linear-gradient(135deg, #8fffc4, #7ce0ff);
+}
+
+.tour360__actions [data-ar] {
+  color: #211102;
+  background: linear-gradient(135deg, #ffd67e, #ff8f2e);
+}
+
+.tour360__download[hidden] {
+  display: none;
+}
+
+@media (max-width: 720px) {
+  .tour360__hud {
+    top: auto;
+    bottom: max(12px, env(safe-area-inset-bottom));
+    border-radius: 20px;
+  }
+
+  .tour360__actions button,
+  .tour360__download {
+    flex: 1 1 auto;
+  }
+}

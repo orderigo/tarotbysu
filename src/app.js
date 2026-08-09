@@ -3,6 +3,7 @@
 import {initScenePipelineModule} from './threejs-scene-init'
 import * as THREE from 'three'
 import {startPagodaTour} from './babylon-pagoda-tour'
+import tourPanoramaUrl from './assets/shot-panoramic-composition-living-room.jpg?url'
 
 window.THREE = THREE
 
@@ -36,7 +37,8 @@ const createPortalSpeechGuide = ({onStatus, onTranscript} = {}) => {
   const setStatus = (state, detail = '') => onStatus?.({state, detail})
   const addTranscript = (speaker, text) => onTranscript?.({speaker, text})
   const getVoices = () => synth?.getVoices?.() || []
-  const pickVoice = () => getVoices().find((voice) => /my|burmese|zawgyi/i.test(`${voice.name} ${voice.lang}`)) ||
+  const pickVoice = () => getVoices().find((voice) => /thiha|nilar/i.test(voice.name)) ||
+    getVoices().find((voice) => /microsoft.*(thiha|nilar)|myanmar|burmese|my-mm|my/i.test(`${voice.name} ${voice.lang}`)) ||
     getVoices().find((voice) => voice.lang?.startsWith('en')) || null
 
   const speak = (text, title = 'Portal Guide') => {
@@ -107,6 +109,157 @@ const createPortalSpeechGuide = ({onStatus, onTranscript} = {}) => {
   return {start, stop, announceEntry, announcePhotoReady}
 }
 
+const buildTourGuide = ({onStatus, onTranscript} = {}) => {
+  const synth = window.speechSynthesis
+  const stops = [
+    'မင်္ဂလာပါ။ 360 Tour Mode ထဲမှ ကြိုဆိုပါတယ်။ မျက်နှာပြင်ကို touch နဲ့ ဘယ်ညာ ဆွဲလှည့်ပြီး ကြည့်နိုင်ပါတယ်။',
+    'ဖုန်း gyro ကို အသုံးပြုချင်ရင် Enable Gyro ကိုနှိပ်ပါ။ ဖုန်းကိုလှည့်တာနဲ့ မြင်ကွင်းလည်း လိုက်လှည့်ပါမယ်။',
+    'ဓာတ်ပုံရိုက်ချင်ရင် Capture Camera ကိုနှိပ်ပါ။ ပြီးတာနဲ့ Download ခလုတ်ကနေ သိမ်းနိုင်ပါတယ်။',
+    '8th Wall AR ကို သုံးချင်ရင် AR Mode ခလုတ်ကိုနှိပ်ပြီး portal mode ထဲဝင်နိုင်ပါတယ်။',
+  ]
+  let index = 0
+  const voices = () => synth?.getVoices?.() || []
+  const voice = () => voices().find((item) => /thiha|nilar/i.test(item.name)) ||
+    voices().find((item) => /myanmar|burmese|my-mm|my/i.test(`${item.name} ${item.lang}`)) ||
+    voices().find((item) => item.lang?.startsWith('en')) || null
+  const speak = (text = stops[index]) => {
+    if (!synth) {
+      onStatus?.('Speech synthesis is not supported in this browser.')
+      return
+    }
+    synth.cancel()
+    const utterance = new SpeechSynthesisUtterance(text)
+    utterance.voice = voice()
+    utterance.lang = utterance.voice?.lang || 'my-MM'
+    utterance.rate = 0.92
+    utterance.onstart = () => onStatus?.('Tour Guide is speaking with Myanmar voice preference: Thiha or Nilar.')
+    utterance.onend = () => onStatus?.('Tour Guide is ready.')
+    synth.speak(utterance)
+    onTranscript?.(text)
+  }
+  return {
+    start: () => speak(stops[index]),
+    next: () => {
+      index = (index + 1) % stops.length
+      speak(stops[index])
+    },
+    stop: () => {
+      synth?.cancel()
+      onStatus?.('Tour Guide is off.')
+    },
+  }
+}
+
+const start360TourMode = () => {
+  const overlay = document.createElement('section')
+  overlay.className = 'tour360'
+  overlay.innerHTML = `
+    <canvas class="tour360__canvas" aria-label="360 Tour Mode panorama viewer"></canvas>
+    <div class="tour360__hud">
+      <div>
+        <p class="tour360__eyebrow">360 Tour Mode</p>
+        <h1>360 Tour without 8th Wall AR</h1>
+        <p>Touch drag နဲ့ 360 view ကို လှည့်ကြည့်နိုင်ပြီး phone gyro ကိုလည်း အသုံးပြုနိုင်ပါတယ်။</p>
+      </div>
+      <div class="tour360__actions">
+        <button type="button" data-tour-guide>Tour Guide</button>
+        <button type="button" data-tour-next>Next Guide</button>
+        <button type="button" data-gyro>Enable Gyro</button>
+        <button type="button" data-capture>Capture Camera</button>
+        <button type="button" data-ar>AR Mode</button>
+      </div>
+      <p class="tour360__status" aria-live="polite">Drag to look around. Tap Tour Guide for Myanmar narration.</p>
+      <a class="tour360__download" href="#" download="360-tour-capture.png" hidden>Download photo</a>
+    </div>
+  `
+  document.body.appendChild(overlay)
+  document.body.classList.add('tour360-active')
+
+  const canvas = overlay.querySelector('canvas')
+  const status = overlay.querySelector('.tour360__status')
+  const download = overlay.querySelector('.tour360__download')
+  const renderer = new THREE.WebGLRenderer({canvas, antialias: true, preserveDrawingBuffer: true})
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2))
+  renderer.outputColorSpace = THREE.SRGBColorSpace
+  const scene = new THREE.Scene()
+  const camera = new THREE.PerspectiveCamera(70, 1, 0.1, 1200)
+  const texture = new THREE.TextureLoader().load(tourPanoramaUrl, () => renderer.render(scene, camera))
+  texture.colorSpace = THREE.SRGBColorSpace
+  const sphere = new THREE.Mesh(new THREE.SphereGeometry(500, 96, 64), new THREE.MeshBasicMaterial({map: texture, side: THREE.BackSide}))
+  scene.add(sphere)
+
+  let yaw = 0
+  let pitch = 0
+  let dragging = false
+  let lastX = 0
+  let lastY = 0
+  let gyroEnabled = false
+  let frameId
+  const guide = buildTourGuide({
+    onStatus: (text) => { status.textContent = text },
+    onTranscript: (text) => { status.textContent = text },
+  })
+  const resize = () => {
+    renderer.setSize(canvas.clientWidth || window.innerWidth, canvas.clientHeight || window.innerHeight, false)
+    camera.aspect = renderer.domElement.width / Math.max(renderer.domElement.height, 1)
+    camera.updateProjectionMatrix()
+  }
+  const render = () => {
+    if (!gyroEnabled) camera.rotation.set(pitch, yaw, 0, 'YXZ')
+    renderer.render(scene, camera)
+    frameId = requestAnimationFrame(render)
+  }
+  const onOrientation = (event) => {
+    if (!gyroEnabled || event.alpha == null) return
+    camera.rotation.set(THREE.MathUtils.degToRad(event.beta || 0) - Math.PI / 2, THREE.MathUtils.degToRad(event.alpha || 0), -THREE.MathUtils.degToRad(event.gamma || 0), 'YXZ')
+  }
+  canvas.addEventListener('pointerdown', (event) => { dragging = true; lastX = event.clientX; lastY = event.clientY; canvas.setPointerCapture(event.pointerId) })
+  canvas.addEventListener('pointermove', (event) => {
+    if (!dragging) return
+    gyroEnabled = false
+    yaw -= (event.clientX - lastX) * 0.004
+    pitch = Math.max(-1.35, Math.min(1.35, pitch - (event.clientY - lastY) * 0.004))
+    lastX = event.clientX
+    lastY = event.clientY
+  })
+  canvas.addEventListener('pointerup', () => { dragging = false })
+  overlay.querySelector('[data-tour-guide]').addEventListener('click', guide.start)
+  overlay.querySelector('[data-tour-next]').addEventListener('click', guide.next)
+  overlay.querySelector('[data-gyro]').addEventListener('click', async () => {
+    if (typeof window.DeviceOrientationEvent?.requestPermission === 'function') await window.DeviceOrientationEvent.requestPermission()
+    gyroEnabled = true
+    status.textContent = 'Phone gyro mode is enabled. Move your phone to look around.'
+  })
+  overlay.querySelector('[data-capture]').addEventListener('click', () => {
+    renderer.render(scene, camera)
+    const previousUrl = window.__tour360PhotoObjectUrl
+    if (previousUrl) URL.revokeObjectURL(previousUrl)
+    canvas.toBlob((blob) => {
+      if (!blob) { status.textContent = 'Capture failed. Please try again.'; return }
+      const url = URL.createObjectURL(blob)
+      window.__tour360PhotoObjectUrl = url
+      download.href = url
+      download.download = `360-tour-capture-${new Date().toISOString().replace(/[:.]/g, '-')}.png`
+      download.hidden = false
+      status.textContent = 'Photo ready. Tap Download photo to save your 360 tour capture.'
+    }, 'image/png')
+  })
+  overlay.querySelector('[data-ar]').addEventListener('click', () => {
+    cancelAnimationFrame(frameId)
+    window.removeEventListener('resize', resize)
+    window.removeEventListener('deviceorientation', onOrientation)
+    guide.stop()
+    renderer.dispose()
+    overlay.remove()
+    document.body.classList.remove('tour360-active')
+    startOriginalPortal()
+  })
+  window.addEventListener('resize', resize)
+  window.addEventListener('deviceorientation', onOrientation)
+  resize()
+  render()
+}
+
 const buildHomePage = ({onExplore, onVRMode, onInteractiveTour}) => {
   const home = document.createElement('main')
   home.className = 'home-page home-page--redesigned'
@@ -166,7 +319,7 @@ const buildHomePage = ({onExplore, onVRMode, onInteractiveTour}) => {
 
 const buildPortalOverlay = () => {
   const panel = document.createElement('section')
-  panel.className = 'portal-panel'
+  panel.className = 'portal-panel portal-panel--expanded'
   panel.innerHTML = `
     <div class="portal-panel__header">
       <span class="portal-panel__status"></span>
@@ -313,6 +466,7 @@ const buildPortalOverlay = () => {
       photoDownload.href = event.detail.url
       photoDownload.download = event.detail.filename || 'portal-360-photo.png'
       photoDownload.hidden = false
+      panel.classList.add('portal-panel--expanded')
       photoStatus.textContent = 'Photo ready. Tap Download photo to save your portal shot.'
       voiceAgent.announcePhotoReady()
       return
@@ -381,7 +535,7 @@ const startVRPortal = () => {
 }
 
 const initializeApp = () => {
-  buildHomePage({onExplore: startOriginalPortal, onVRMode: startVRPortal, onInteractiveTour: startPagodaTour})
+  start360TourMode()
 }
 
 if (document.readyState === 'loading') {
