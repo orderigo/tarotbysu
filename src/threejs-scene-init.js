@@ -393,7 +393,12 @@ export const initScenePipelineModule = () => {
             if (previousUrl) URL.revokeObjectURL(previousUrl)
             const url = URL.createObjectURL(blob)
             window.__portalPhotoObjectUrl = url
-            window.dispatchEvent(new CustomEvent('portal-photo-captured', {detail: {url}}))
+            window.dispatchEvent(new CustomEvent('portal-photo-captured', {
+              detail: {
+                url,
+                filename: `portal-360-photo-${new Date().toISOString().replace(/[:.]/g, '-')}.png`,
+              },
+            }))
           }, 'image/png')
         })
       }
