@@ -7,7 +7,9 @@
   },
   "dependencies": {
     "@lumaai/luma-web": "^0.2.2",
-    "three": "^0.157.0"
+    "@supabase/supabase-js": "^2.109.0",
+    "three": "^0.157.0",
+    "tslib": "^2.8.1"
   },
   "devDependencies": {
     "vite": "^8.0.8"
