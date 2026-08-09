@@ -3,13 +3,109 @@
 import {initScenePipelineModule} from './threejs-scene-init'
 import * as THREE from 'three'
 import {startPagodaTour} from './babylon-pagoda-tour'
-import {createGeminiLiveAgent} from './gemini-live-agent'
 
 window.THREE = THREE
 
-const SUPABASE_URL = import.meta.env.VITE_SUPABASE_URL || ''
-const SUPABASE_ANON_KEY = import.meta.env.VITE_SUPABASE_ANON_KEY || ''
 
+const PORTAL_GUIDE_STOPS = [
+  {
+    title: 'Welcome to the portal',
+    text: 'မင်္ဂလာပါ။ Portal World ထဲမှ ကြိုဆိုပါတယ်။ Choose ground point ကိုနှိပ်ပြီး မြေပြင်ပေါ်က တည်နေရာကို ရွေးပါ။ ပြီးရင် Open Portal ကိုနှိပ်ပြီး တံခါးနားကို ဖြည်းဖြည်းချဉ်းကပ်ပါ။',
+  },
+  {
+    title: 'Inside the 360 room',
+    text: 'အခု သင်ဟာ 360 portal အတွင်းမှာ ရှိနေပါပြီ။ ဖုန်းကို ဘယ်ညာလှည့်ပြီး ပတ်ဝန်းကျင်ကို ကြည့်နိုင်ပါတယ်။ ဓာတ်ပုံရိုက်ချင်ရင် Take Portal Photo ကိုနှိပ်ပါ။',
+  },
+  {
+    title: 'Photo tip',
+    text: 'ဓာတ်ပုံရိုက်ပြီးတာနဲ့ Download photo ခလုတ်ပေါ်လာပါမယ်။ အဲဒီခလုတ်ကိုနှိပ်ပြီး portal အတွင်းက ပုံကို သိမ်းနိုင်ပါတယ်။',
+  },
+  {
+    title: 'Safety reminder',
+    text: 'အသုံးပြုနေစဉ် ပတ်ဝန်းကျင်ကို သတိထားပါ။ လမ်းလျှောက်မယ်ဆိုရင် ရှေ့မှာ အတားအဆီးမရှိတာ သေချာပါစေ။',
+  },
+]
+
+const createPortalSpeechGuide = ({onStatus, onTranscript} = {}) => {
+  const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition
+  const synth = window.speechSynthesis
+  let recognition
+  let listening = false
+  let currentStop = 0
+
+  const setStatus = (state, detail = '') => onStatus?.({state, detail})
+  const addTranscript = (speaker, text) => onTranscript?.({speaker, text})
+  const getVoices = () => synth?.getVoices?.() || []
+  const pickVoice = () => getVoices().find((voice) => /my|burmese|zawgyi/i.test(`${voice.name} ${voice.lang}`)) ||
+    getVoices().find((voice) => voice.lang?.startsWith('en')) || null
+
+  const speak = (text, title = 'Portal Guide') => {
+    if (!synth) {
+      setStatus('error', 'This browser does not support speech synthesis.')
+      return
+    }
+    synth.cancel()
+    const utterance = new SpeechSynthesisUtterance(text)
+    utterance.voice = pickVoice()
+    utterance.lang = utterance.voice?.lang || 'my-MM'
+    utterance.rate = 0.92
+    utterance.pitch = 1
+    utterance.onstart = () => setStatus(listening ? 'listening' : 'speaking', `${title} is speaking.`)
+    utterance.onend = () => setStatus(listening ? 'listening' : 'ready', listening ? 'Listening for guide commands.' : 'Guide is ready.')
+    synth.speak(utterance)
+    addTranscript('Guide', text)
+  }
+
+  const speakStop = (index) => {
+    currentStop = (index + PORTAL_GUIDE_STOPS.length) % PORTAL_GUIDE_STOPS.length
+    const stop = PORTAL_GUIDE_STOPS[currentStop]
+    speak(stop.text, stop.title)
+  }
+
+  const handleCommand = (text = '') => {
+    const normalized = text.toLowerCase()
+    addTranscript('You', text)
+    if (/next|နောက်|ဆက်/.test(normalized)) speakStop(currentStop + 1)
+    else if (/photo|ဓာတ်ပုံ|download/.test(normalized)) speakStop(2)
+    else if (/safe|သတိ|အန္တရာယ်/.test(normalized)) speakStop(3)
+    else if (/repeat|ပြန်/.test(normalized)) speakStop(currentStop)
+    else speak('Next, photo, safety, repeat ဆိုပြီး ပြောနိုင်ပါတယ်။ Portal guide က pre ထည့်သွင်းထားတဲ့ အချက်အလက်တွေနဲ့ လမ်းညွှန်ပေးပါမယ်။', 'Voice commands')
+  }
+
+  const start = async () => {
+    if (listening) return
+    if (!synth) throw new Error('This browser does not support speech synthesis.')
+    listening = true
+    speakStop(0)
+    if (!SpeechRecognition) {
+      setStatus('ready', 'Speech output is ready. Voice commands are not supported in this browser.')
+      return
+    }
+    recognition = new SpeechRecognition()
+    recognition.lang = 'my-MM'
+    recognition.continuous = true
+    recognition.interimResults = false
+    recognition.onresult = (event) => {
+      const result = event.results[event.results.length - 1]
+      handleCommand(result?.[0]?.transcript || '')
+    }
+    recognition.onerror = () => setStatus('ready', 'Guide speech is available. Microphone commands are unavailable right now.')
+    recognition.onend = () => { if (listening) recognition.start() }
+    recognition.start()
+  }
+
+  const stop = () => {
+    listening = false
+    recognition?.stop()
+    synth?.cancel()
+    setStatus('idle', 'Portal guide is off.')
+  }
+
+  const announceEntry = () => speakStop(1)
+  const announcePhotoReady = () => speak('ဓာတ်ပုံရိုက်ပြီးပါပြီ။ Download photo ကိုနှိပ်ပြီး ပုံကို သိမ်းပါ။', 'Photo ready')
+
+  return {start, stop, announceEntry, announcePhotoReady}
+}
 
 const buildHomePage = ({onExplore, onVRMode, onInteractiveTour}) => {
   const home = document.createElement('main')
@@ -83,14 +179,14 @@ const buildPortalOverlay = () => {
       <p>8th Wall Ground Tracking: <strong>Stable</strong> <span>\u2014 choose a ground point</span></p>
       <button class="portal-panel__recenter" type="button">Choose ground point</button>
       <button class="portal-panel__open" type="button">Open Portal</button>
-      <button class="portal-panel__capture" type="button" disabled>Take 360 Photo</button>
+      <button class="portal-panel__capture" type="button" disabled>Take Portal Photo</button>
     </div>
     <div class="portal-voice" data-state="idle">
       <div>
-        <p class="portal-voice__eyebrow">Gemini Live AI Voice Agent</p>
-        <strong class="portal-voice__status">Enter the portal to activate voice guidance.</strong>
+        <p class="portal-voice__eyebrow">Portal Voice Guide</p>
+        <strong class="portal-voice__status">Enter the portal to hear the preloaded guide.</strong>
       </div>
-      <button class="portal-voice__toggle" type="button" disabled>Start Voice</button>
+      <button class="portal-voice__toggle" type="button" disabled>Start Guide</button>
       <div class="portal-voice__transcript" aria-live="polite"></div>
     </div>
     <div class="portal-photo" hidden>
@@ -120,11 +216,11 @@ const buildPortalOverlay = () => {
   const voiceStatus = panel.querySelector('.portal-voice__status')
   const voiceTranscript = panel.querySelector('.portal-voice__transcript')
   let voiceEnabled = false
-  const voiceAgent = createGeminiLiveAgent({
+  const voiceAgent = createPortalSpeechGuide({
     onStatus: ({state, detail}) => {
       voicePanel.dataset.state = state
       voiceStatus.textContent = detail
-      voiceButton.textContent = state === 'listening' || state === 'connecting' ? 'Stop Voice' : 'Start Voice'
+      voiceButton.textContent = state === 'listening' || state === 'speaking' ? 'Stop Guide' : 'Start Guide'
       voiceButton.disabled = state === 'connecting' || panel.dataset.portalState !== 'inside'
     },
     onTranscript: ({speaker, text}) => {
@@ -165,7 +261,7 @@ const buildPortalOverlay = () => {
       await voiceAgent.start()
     } catch (error) {
       voiceEnabled = false
-      console.error('Gemini Live voice agent failed', error)
+      console.error('Portal voice guide failed', error)
     }
   })
 
@@ -196,15 +292,16 @@ const buildPortalOverlay = () => {
     captureButton.disabled = !event.detail.isInsidePortal
     photoPanel.hidden = !event.detail.isInsidePortal
     if (event.detail.isInsidePortal) {
-      photoStatus.textContent = 'Frame the person in the portal, then tap Take 360 Photo.'
+      photoStatus.textContent = 'Frame the person in the portal, then tap Take Portal Photo.'
     }
     voiceButton.disabled = !event.detail.isInsidePortal
     if (event.detail.isInsidePortal) {
-      voiceStatus.textContent = 'Ready inside portal. Tap Start Voice and allow microphone access.'
+      voiceStatus.textContent = 'Ready inside portal. Tap Start Guide to hear preloaded information.'
+      voiceAgent.announceEntry()
     } else {
       voiceEnabled = false
       voiceAgent.stop()
-      voiceStatus.textContent = 'Enter the portal to activate voice guidance.'
+      voiceStatus.textContent = 'Enter the portal to hear the preloaded guide.'
       photoDownload.hidden = true
     }
   })
@@ -214,8 +311,10 @@ const buildPortalOverlay = () => {
     photoPanel.hidden = false
     if (event.detail?.url) {
       photoDownload.href = event.detail.url
+      photoDownload.download = event.detail.filename || 'portal-360-photo.png'
       photoDownload.hidden = false
-      photoStatus.textContent = 'Photo ready. Save or share your 360 portal shot.'
+      photoStatus.textContent = 'Photo ready. Tap Download photo to save your portal shot.'
+      voiceAgent.announcePhotoReady()
       return
     }
     photoStatus.textContent = event.detail?.message || 'Photo capture failed. Please try again.'
