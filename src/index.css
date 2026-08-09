@@ -1099,3 +1099,80 @@ body {
   border-color: rgba(143, 255, 196, 0.58);
   box-shadow: inset 0 0 22px rgba(143, 255, 196, 0.08);
 }
+
+.portal-panel__capture {
+  flex: none;
+  padding: 8px 10px;
+  border: 1px solid rgba(143, 255, 196, 0.34);
+  color: #02111f;
+  font-size: 0.76rem;
+  font-weight: 850;
+  background: linear-gradient(135deg, #8fffc4, #7ce0ff);
+}
+
+.portal-panel__capture:disabled {
+  cursor: not-allowed;
+  opacity: 0.46;
+}
+
+.portal-photo {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin: 12px 0;
+  padding: 10px 12px;
+  border: 1px solid rgba(143, 255, 196, 0.3);
+  border-radius: 16px;
+  background: rgba(2, 17, 31, 0.62);
+}
+
+.portal-photo[hidden] {
+  display: none;
+}
+
+.portal-photo__eyebrow {
+  margin: 0 0 3px;
+  color: #8fffc4;
+  font-size: 0.68rem;
+  font-weight: 900;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+
+.portal-photo__status {
+  display: block;
+  color: #eafdff;
+  font-size: 0.78rem;
+  line-height: 1.35;
+}
+
+.portal-photo__download {
+  flex: none;
+  border-radius: 999px;
+  padding: 8px 12px;
+  color: #02111f;
+  font-size: 0.76rem;
+  font-weight: 900;
+  text-decoration: none;
+  background: linear-gradient(135deg, #ffd67e, #ff8f2e);
+}
+
+.portal-photo__download[hidden] {
+  display: none;
+}
+
+.portal-panel:not(.portal-panel--expanded) .portal-panel__capture {
+  min-width: 44px;
+  padding: 8px;
+  font-size: 0;
+}
+
+.portal-panel:not(.portal-panel--expanded) .portal-panel__capture::before {
+  content: '📸';
+  font-size: 1rem;
+}
+
+.portal-panel:not(.portal-panel--expanded) .portal-photo {
+  display: none;
+}
