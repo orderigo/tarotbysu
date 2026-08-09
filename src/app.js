@@ -3,10 +3,128 @@
 import {initScenePipelineModule} from './threejs-scene-init'
 import * as THREE from 'three'
 import {startPagodaTour} from './babylon-pagoda-tour'
+import {createClient} from '@supabase/supabase-js'
 import tourPanoramaUrl from './assets/shot-panoramic-composition-living-room.jpg?url'
 
 window.THREE = THREE
 
+const SUPABASE_URL = import.meta.env.VITE_SUPABASE_URL
+const SUPABASE_ANON_KEY = import.meta.env.VITE_SUPABASE_ANON_KEY
+const supabase = SUPABASE_URL && SUPABASE_ANON_KEY ? createClient(SUPABASE_URL, SUPABASE_ANON_KEY) : null
+
+const getSupabaseMessage = () => supabase
+  ? ''
+  : 'Supabase is not configured. Add VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY to your Vite environment.'
+
+const escapeHtml = (value = '') => String(value)
+  .replace(/&/g, '&amp;')
+  .replace(/</g, '&lt;')
+  .replace(/>/g, '&gt;')
+  .replace(/"/g, '&quot;')
+  .replace(/'/g, '&#039;')
+
+const createAuthModal = ({onAuthChange} = {}) => {
+  let modal
+  let currentSession = null
+  let currentProfile = null
+
+  const fetchProfile = async (session = currentSession) => {
+    currentSession = session
+    currentProfile = null
+    if (!supabase || !session?.user) return null
+    const {data, error} = await supabase
+      .from('profiles')
+      .select('email, role, status, created_at')
+      .eq('id', session.user.id)
+      .maybeSingle()
+    if (error) console.warn('Unable to load Supabase profile', error)
+    currentProfile = data || {email: session.user.email, role: 'viewer', status: 'active'}
+    onAuthChange?.({session: currentSession, profile: currentProfile})
+    return currentProfile
+  }
+
+  const renderProfileDetails = () => {
+    const profile = currentProfile || {}
+    const user = currentSession?.user
+    return user ? `
+      <dl class="auth-modal__profile">
+        <div><dt>Email</dt><dd>${escapeHtml(profile.email || user.email || 'Unknown')}</dd></div>
+        <div><dt>Role</dt><dd>${escapeHtml(profile.role || 'viewer')}</dd></div>
+        <div><dt>Status</dt><dd>${escapeHtml(profile.status || 'active')}</dd></div>
+        <div><dt>User ID</dt><dd>${escapeHtml(user.id)}</dd></div>
+      </dl>
+      <button class="auth-modal__submit" type="button" data-auth-signout>Sign out</button>
+    ` : '<p class="auth-modal__hint">Login ဝင်ပြီးမှ Profile အချက်အလက်တွေကို ကြည့်နိုင်ပါတယ်။</p>'
+  }
+
+  const open = async (mode = 'login') => {
+    if (supabase && !currentSession) {
+      const {data} = await supabase.auth.getSession()
+      currentSession = data.session
+      if (currentSession) await fetchProfile(currentSession)
+    }
+    modal?.remove()
+    modal = document.createElement('div')
+    modal.className = 'auth-modal'
+    modal.innerHTML = `
+      <div class="auth-modal__backdrop" data-auth-close></div>
+      <section class="auth-modal__card" role="dialog" aria-modal="true" aria-labelledby="auth-modal-title">
+        <button class="auth-modal__close" type="button" aria-label="Close" data-auth-close>&times;</button>
+        <p class="auth-modal__eyebrow">Supabase Account</p>
+        <h2 id="auth-modal-title">${mode === 'profile' ? 'Profile' : 'Account Sign in / Sign up'}</h2>
+        <p class="auth-modal__status" aria-live="polite">${getSupabaseMessage()}</p>
+        ${mode === 'profile' ? renderProfileDetails() : `
+          <div class="auth-modal__tabs" role="tablist">
+            <button type="button" data-auth-mode="login" class="${mode === 'signup' ? '' : 'is-active'}">Sign in</button>
+            <button type="button" data-auth-mode="signup" class="${mode === 'signup' ? 'is-active' : ''}">Sign up</button>
+          </div>
+          <form class="auth-modal__form">
+            <label>Email<input name="email" type="email" autocomplete="email" required></label>
+            <label>Password<input name="password" type="password" autocomplete="current-password" minlength="6" required></label>
+            <button class="auth-modal__submit" type="submit">${mode === 'signup' ? 'Create account' : 'Login'}</button>
+          </form>
+          <p class="auth-modal__hint">Login နှင့် Sign up နှစ်မျိုးလုံး Supabase Auth email/password ကို အသုံးပြုထားပါတယ်။</p>
+        `}
+      </section>`
+    document.body.appendChild(modal)
+    let authMode = mode === 'signup' ? 'signup' : 'login'
+    const status = modal.querySelector('.auth-modal__status')
+    modal.querySelectorAll('[data-auth-close]').forEach((el) => el.addEventListener('click', () => modal.remove()))
+    modal.querySelectorAll('[data-auth-mode]').forEach((button) => button.addEventListener('click', () => {
+      authMode = button.dataset.authMode
+      modal.querySelectorAll('[data-auth-mode]').forEach((item) => item.classList.toggle('is-active', item === button))
+      modal.querySelector('.auth-modal__submit').textContent = authMode === 'signup' ? 'Create account' : 'Login'
+    }))
+    modal.querySelector('.auth-modal__form')?.addEventListener('submit', async (event) => {
+      event.preventDefault()
+      if (!supabase) { status.textContent = getSupabaseMessage(); return }
+      const form = new FormData(event.currentTarget)
+      status.textContent = authMode === 'signup' ? 'Creating account...' : 'Signing in...'
+      const credentials = {email: form.get('email'), password: form.get('password')}
+      const {data, error} = authMode === 'signup'
+        ? await supabase.auth.signUp(credentials)
+        : await supabase.auth.signInWithPassword(credentials)
+      if (error) { status.textContent = error.message; return }
+      currentSession = data.session
+      await fetchProfile(data.session)
+      status.textContent = authMode === 'signup' && !data.session ? 'Account created. Check your email to confirm signup.' : 'Logged in successfully.'
+    })
+    modal.querySelector('[data-auth-signout]')?.addEventListener('click', async () => {
+      if (supabase) await supabase.auth.signOut()
+      currentSession = null
+      currentProfile = null
+      onAuthChange?.({session: null, profile: null})
+      modal.remove()
+    })
+  }
+
+  if (supabase) {
+    supabase.auth.getSession().then(({data}) => fetchProfile(data.session))
+    supabase.auth.onAuthStateChange((_event, session) => fetchProfile(session))
+  }
+
+  return {open, getSession: () => currentSession, getProfile: () => currentProfile}
+}
 
 const PORTAL_GUIDE_STOPS = [
   {
@@ -160,8 +278,8 @@ const start360TourMode = () => {
       <div class="tour360__menu">
         <button class="tour360__menu-toggle" type="button" aria-expanded="false" aria-controls="tour360-menu-list">Menu Control</button>
         <div class="tour360__menu-list" id="tour360-menu-list" hidden>
-          <button type="button">Login</button>
-          <button type="button">Profile</button>
+          <button type="button" data-auth-open="login">Login</button>
+          <button type="button" data-auth-open="profile">Profile</button>
           <button type="button">Plan</button>
           <button type="button">Partner</button>
         </div>
@@ -199,6 +317,14 @@ const start360TourMode = () => {
   const tourToggle = overlay.querySelector('.tour360__toggle')
   const menuToggle = overlay.querySelector('.tour360__menu-toggle')
   const menuList = overlay.querySelector('.tour360__menu-list')
+  const authModal = createAuthModal({
+    onAuthChange: ({session, profile}) => {
+      const loginButton = overlay.querySelector('[data-auth-open="login"]')
+      const profileButton = overlay.querySelector('[data-auth-open="profile"]')
+      loginButton.textContent = session ? 'Account' : 'Login'
+      profileButton.textContent = profile?.email ? `Profile (${profile.email})` : 'Profile'
+    },
+  })
   const renderer = new THREE.WebGLRenderer({canvas, antialias: true, preserveDrawingBuffer: true})
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2))
   renderer.outputColorSpace = THREE.SRGBColorSpace
@@ -261,6 +387,8 @@ const start360TourMode = () => {
     menuToggle.setAttribute('aria-expanded', String(expanded))
   })
 
+  overlay.querySelector('[data-auth-open="login"]').addEventListener('click', () => authModal.open('login'))
+  overlay.querySelector('[data-auth-open="profile"]').addEventListener('click', () => authModal.open('profile'))
   overlay.querySelector('[data-tour-guide]').addEventListener('click', guide.start)
   overlay.querySelector('[data-tour-next]').addEventListener('click', guide.next)
   overlay.querySelector('[data-gyro]').addEventListener('click', async () => {
@@ -279,7 +407,8 @@ const start360TourMode = () => {
       download.href = url
       download.download = `360-tour-capture-${new Date().toISOString().replace(/[:.]/g, '-')}.png`
       download.hidden = false
-      status.textContent = 'Photo ready. Tap Download photo to save your 360 tour capture.'
+      status.textContent = 'Photo captured. Auto download started for your 360 tour capture.'
+      download.click()
     }, 'image/png')
   })
   overlay.querySelector('[data-ar]').addEventListener('click', () => {

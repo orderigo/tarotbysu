@@ -81,7 +81,7 @@ Production hardening checklist:
 
 ## Supabase ချိတ်ဆက်နည်း
 
-ဒီ prototype မှာ Supabase ကို frontend ကနေ `VITE_SUPABASE_URL` နဲ့ `VITE_SUPABASE_ANON_KEY` သုံးပြီး ချိတ်ထားပါတယ်။ Login/Signup, admin user list, နဲ့ Portal World Editor save/load တွေက `src/app.js` ထဲက Supabase REST helpers တွေနဲ့ အလုပ်လုပ်ပါတယ်။
+ဒီ prototype မှာ Supabase ကို frontend ကနေ `VITE_SUPABASE_URL` နဲ့ `VITE_SUPABASE_ANON_KEY` သုံးပြီး ချိတ်ထားပါတယ်။ 360 Tour Mode menu ထဲက Login ခလုတ်က Account Sign in / Sign up modal ကိုဖွင့်ပြီး Supabase Auth email/password နဲ့ Login/Signup လုပ်နိုင်ပါတယ်။ Profile ခလုတ်က logged-in user ရဲ့ `profiles` table အချက်အလက်ကို ပြတဲ့ Profile modal ကိုဖွင့်ပေးပါတယ်။
 
 ### 1. Supabase project တစ်ခုဖန်တီးပါ
 
@@ -102,17 +102,15 @@ cp .env.example .env.local
 ```env
 VITE_SUPABASE_URL=https://your-project-ref.supabase.co
 VITE_SUPABASE_ANON_KEY=your-public-anon-key
-VITE_PORTAL_EDITOR_PIN=portal-admin
 ```
 
-`VITE_PORTAL_EDITOR_PIN` က frontend admin/editor panel unlock PIN ဖြစ်ပါတယ်။ Production မှာ secret မထားသင့်ပါဘူး၊ real admin actions တွေအတွက် Supabase Edge Function သို့မဟုတ် server backend တစ်ခုနဲ့ကာကွယ်သင့်ပါတယ်။
 
 ### 3. Supabase tables/RLS policy ထည့်ပါ
 
 Supabase Dashboard > **SQL Editor** ထဲမှာ `docs/supabase-setup.sql` ထဲက SQL ကို run ပါ။ အဲ့ဒီ SQL က:
 
 - `profiles` table ဖန်တီးပြီး signup user တွေအတွက် profile auto-create လုပ်ပေးပါတယ်။
-- `portal_worlds` table ဖန်တီးပြီး Portal World Editor transform config ကို သိမ်းပေးပါတယ်။
+- `portal_worlds` table ကို future portal world config တွေအတွက် ဖန်တီးထားပါတယ်။
 - Row Level Security policies တွေထည့်ပြီး logged-in user / editor / admin role အလိုက် read/write ခွင့်သတ်မှတ်ပေးပါတယ်။
 
 ### 4. ပထမဆုံး admin user သတ်မှတ်ပါ
@@ -125,7 +123,7 @@ set role = 'admin'
 where email = 'you@example.com';
 ```
 
-Portal World Editor ကို save/load လုပ်ချင်တဲ့ user တွေကို `editor` role ပေးနိုင်ပါတယ်။
+Future portal world config save/load features တွေအတွက် user တွေကို `editor` role ပေးနိုင်ပါတယ်။
 
 ```sql
 update public.profiles
@@ -140,7 +138,7 @@ npm install
 npm run serve
 ```
 
-Home page မှာ Login/Signup လုပ်ပါ။ Admin panel ကိုဖွင့်ပြီး PIN ထည့်ပါ။ Portal view ထဲမှာ Editor access ကို unlock လုပ်ပြီး **Save backend world** / **Load backend world** ကိုနှိပ်ရင် Supabase `portal_worlds` table နဲ့ ချိတ်ပြီး frontend portal world ကို update လုပ်ပါလိမ့်မယ်။
+360 Tour Mode ရောက်တဲ့အခါ **Menu Control > Login** ကိုနှိပ်ပြီး Login/Signup လုပ်ပါ။ ပြီးရင် **Menu Control > Profile** ကိုနှိပ်ပြီး Supabase `profiles` table က profile အချက်အလက်ကို ကြည့်နိုင်ပါတယ်။
 
 
 ### Gemini Live AI Voice Agent
