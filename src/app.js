@@ -83,6 +83,7 @@ const buildPortalOverlay = () => {
       <p>8th Wall Ground Tracking: <strong>Stable</strong> <span>\u2014 choose a ground point</span></p>
       <button class="portal-panel__recenter" type="button">Choose ground point</button>
       <button class="portal-panel__open" type="button">Open Portal</button>
+      <button class="portal-panel__capture" type="button" disabled>Take 360 Photo</button>
     </div>
     <div class="portal-voice" data-state="idle">
       <div>
@@ -91,6 +92,13 @@ const buildPortalOverlay = () => {
       </div>
       <button class="portal-voice__toggle" type="button" disabled>Start Voice</button>
       <div class="portal-voice__transcript" aria-live="polite"></div>
+    </div>
+    <div class="portal-photo" hidden>
+      <div>
+        <p class="portal-photo__eyebrow">360 Portal Photo</p>
+        <strong class="portal-photo__status">Enter the portal to take a photo with the 360 background.</strong>
+      </div>
+      <a class="portal-photo__download" href="#" download="portal-360-photo.png" hidden>Download photo</a>
     </div>
     <div class="gesture-instruction" aria-live="polite">
       <strong>Ground tracking point</strong>
@@ -103,6 +111,10 @@ const buildPortalOverlay = () => {
   const tracking = panel.querySelector('.portal-panel__tracking')
   const recenterButton = panel.querySelector('.portal-panel__recenter')
   const openButton = panel.querySelector('.portal-panel__open')
+  const captureButton = panel.querySelector('.portal-panel__capture')
+  const photoPanel = panel.querySelector('.portal-photo')
+  const photoStatus = panel.querySelector('.portal-photo__status')
+  const photoDownload = panel.querySelector('.portal-photo__download')
   const voicePanel = panel.querySelector('.portal-voice')
   const voiceButton = panel.querySelector('.portal-voice__toggle')
   const voiceStatus = panel.querySelector('.portal-voice__status')
@@ -132,6 +144,14 @@ const buildPortalOverlay = () => {
 
   openButton.addEventListener('click', () => {
     window.dispatchEvent(new CustomEvent('portal-open-request'))
+  })
+
+  captureButton.addEventListener('click', () => {
+    captureButton.disabled = true
+    photoPanel.hidden = false
+    photoStatus.textContent = 'Preparing your 360 portal photo...'
+    photoDownload.hidden = true
+    window.dispatchEvent(new CustomEvent('portal-photo-capture-request'))
   })
 
   voiceButton.addEventListener('click', async () => {
@@ -173,6 +193,11 @@ const buildPortalOverlay = () => {
     const status = event.detail.isInsidePortal ? 'Inside portal world' : 'Door Portal threshold'
     panel.dataset.portalState = event.detail.isInsidePortal ? 'inside' : 'outside'
     panel.querySelector('h1').textContent = status
+    captureButton.disabled = !event.detail.isInsidePortal
+    photoPanel.hidden = !event.detail.isInsidePortal
+    if (event.detail.isInsidePortal) {
+      photoStatus.textContent = 'Frame the person in the portal, then tap Take 360 Photo.'
+    }
     voiceButton.disabled = !event.detail.isInsidePortal
     if (event.detail.isInsidePortal) {
       voiceStatus.textContent = 'Ready inside portal. Tap Start Voice and allow microphone access.'
@@ -180,7 +205,21 @@ const buildPortalOverlay = () => {
       voiceEnabled = false
       voiceAgent.stop()
       voiceStatus.textContent = 'Enter the portal to activate voice guidance.'
+      photoDownload.hidden = true
     }
+  })
+
+  window.addEventListener('portal-photo-captured', (event) => {
+    captureButton.disabled = panel.dataset.portalState !== 'inside'
+    photoPanel.hidden = false
+    if (event.detail?.url) {
+      photoDownload.href = event.detail.url
+      photoDownload.hidden = false
+      photoStatus.textContent = 'Photo ready. Save or share your 360 portal shot.'
+      return
+    }
+    photoStatus.textContent = event.detail?.message || 'Photo capture failed. Please try again.'
+    photoDownload.hidden = true
   })
 }
 

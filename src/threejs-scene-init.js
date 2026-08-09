@@ -373,6 +373,31 @@ export const initScenePipelineModule = () => {
       window.setTimeout(() => setPlacementPointFromScreen(), 400)
       dispatchTrackingStatus()
 
+      const capturePortalPhoto = () => {
+        if (!isInsidePortal) {
+          window.dispatchEvent(new CustomEvent('portal-photo-captured', {
+            detail: {message: 'Enter the portal before taking a 360 photo.'},
+          }))
+          return
+        }
+
+        window.requestAnimationFrame(() => {
+          canvas.toBlob((blob) => {
+            if (!blob) {
+              window.dispatchEvent(new CustomEvent('portal-photo-captured', {
+                detail: {message: 'Unable to capture this device canvas. Please try again.'},
+              }))
+              return
+            }
+            const previousUrl = window.__portalPhotoObjectUrl
+            if (previousUrl) URL.revokeObjectURL(previousUrl)
+            const url = URL.createObjectURL(blob)
+            window.__portalPhotoObjectUrl = url
+            window.dispatchEvent(new CustomEvent('portal-photo-captured', {detail: {url}}))
+          }, 'image/png')
+        })
+      }
+
       let activeTouchMode = 'none'
       let dragLastX = 0
       let dragLastY = 0
@@ -418,6 +443,7 @@ export const initScenePipelineModule = () => {
       })
 
       window.addEventListener('portal-open-request', raisePortalAtSelectedPoint)
+      window.addEventListener('portal-photo-capture-request', capturePortalPhoto)
       window.addEventListener('portal-recenter-request', () => {
         portalRaised = false
         if (portal) portal.visible = false
