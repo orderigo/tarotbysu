@@ -1309,7 +1309,8 @@ body {
 
 .portal-panel__toggle,
 .portal-panel__tour,
-.tour360__toggle {
+.tour360__toggle,
+.tour360__menu-toggle {
   flex: none;
   min-height: 38px;
   border: 1px solid rgba(255, 255, 255, 0.22);
@@ -1320,6 +1321,54 @@ body {
   font-size: 0.78rem;
   font-weight: 900;
   background: rgba(124, 224, 255, 0.16);
+  cursor: pointer;
+}
+
+.tour360__header-actions {
+  position: relative;
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+}
+
+.tour360__menu {
+  position: relative;
+}
+
+.tour360__menu-toggle {
+  color: #211102;
+  background: linear-gradient(135deg, #8fffc4, #7ce0ff);
+}
+
+.tour360__menu-list {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  z-index: 2;
+  display: grid;
+  min-width: 156px;
+  gap: 8px;
+  padding: 10px;
+  border: 1px solid rgba(124, 224, 255, 0.28);
+  border-radius: 18px;
+  background: rgba(2, 6, 23, 0.92);
+  box-shadow: 0 18px 42px rgba(0, 0, 0, 0.42);
+  backdrop-filter: blur(14px);
+}
+
+.tour360__menu-list[hidden] {
+  display: none;
+}
+
+.tour360__menu-list button {
+  min-height: 38px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 999px;
+  color: #eafdff;
+  font: inherit;
+  font-weight: 850;
+  background: rgba(124, 224, 255, 0.14);
   cursor: pointer;
 }
 
