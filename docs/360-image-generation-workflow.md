@@ -111,7 +111,7 @@ CREATE INDEX IF NOT EXISTS idx_user_locations_generated_at ON user_locations(gen
 
 1. Create a Cloudinary account at [https://cloudinary.com](https://cloudinary.com)
 2. Get your API credentials from the dashboard
-3. Create an upload preset named "unsigned" for unsigned uploads (optional)
+3. Create an unsigned upload preset in Cloudinary and set `VITE_CLOUDINARY_UPLOAD_PRESET` to that exact preset name
 
 ## API Usage
 

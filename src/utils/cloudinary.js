@@ -6,6 +6,7 @@
 const CLOUD_NAME = import.meta.env.VITE_CLOUDINARY_CLOUD_NAME;
 const API_KEY = import.meta.env.VITE_CLOUDINARY_API_KEY;
 const API_SECRET = import.meta.env.VITE_CLOUDINARY_API_SECRET;
+const UPLOAD_PRESET = import.meta.env.VITE_CLOUDINARY_UPLOAD_PRESET;
 
 const CLOUDINARY_URL = `https://api.cloudinary.com/v1_1/${CLOUD_NAME}`;
 
@@ -16,6 +17,24 @@ const CLOUDINARY_URL = `https://api.cloudinary.com/v1_1/${CLOUD_NAME}`;
  * @param {string} params.folder - Folder to upload to
  * @returns {Object} Signature and timestamp
  */
+function getUploadPreset() {
+  if (!UPLOAD_PRESET) {
+    throw new Error('Cloudinary upload failed: VITE_CLOUDINARY_UPLOAD_PRESET is not configured. Create an unsigned upload preset in Cloudinary and add its name to your environment.');
+  }
+
+  return UPLOAD_PRESET;
+}
+
+function getCloudinaryErrorMessage(errorData, fallback) {
+  const message = errorData?.error?.message || fallback;
+
+  if (/upload preset.*not found/i.test(message)) {
+    return `${message}. Check that VITE_CLOUDINARY_UPLOAD_PRESET is set to an existing unsigned upload preset for cloud ${CLOUD_NAME}.`;
+  }
+
+  return message;
+}
+
 function generateSignature(params) {
   const timestamp = Math.floor(Date.now() / 1000);
   const signatureString = Object.entries(params)
@@ -73,7 +92,7 @@ export async function uploadImage(base64Data, options = {}) {
     // Create FormData for upload
     const formData = new FormData();
     formData.append('file', blob, `${public_id}.jpg`);
-    formData.append('upload_preset', 'unsigned');
+    formData.append('upload_preset', getUploadPreset());
     formData.append('folder', folder);
     formData.append('public_id', public_id);
     formData.append('resource_type', resource_type);
@@ -92,7 +111,7 @@ export async function uploadImage(base64Data, options = {}) {
 
     if (!uploadResponse.ok) {
       const errorData = await uploadResponse.json();
-      throw new Error(`Cloudinary upload failed: ${errorData.error?.message || uploadResponse.statusText}`);
+      throw new Error(`Cloudinary upload failed: ${getCloudinaryErrorMessage(errorData, uploadResponse.statusText)}`);
     }
 
     const result = await uploadResponse.json();
@@ -150,7 +169,7 @@ export async function uploadImageSigned(base64Data, options = {}) {
 
     if (!uploadResponse.ok) {
       const errorData = await uploadResponse.json();
-      throw new Error(`Cloudinary upload failed: ${errorData.error?.message || uploadResponse.statusText}`);
+      throw new Error(`Cloudinary upload failed: ${getCloudinaryErrorMessage(errorData, uploadResponse.statusText)}`);
     }
 
     return await uploadResponse.json();
@@ -186,7 +205,7 @@ export async function uploadBase64Image(base64Data, options = {}) {
       },
       body: JSON.stringify({
         file: `data:image/jpeg;base64,${base64Content}`,
-        upload_preset: 'unsigned',
+        upload_preset: getUploadPreset(),
         folder: folder,
         public_id: public_id,
         resource_type: resource_type
@@ -195,7 +214,7 @@ export async function uploadBase64Image(base64Data, options = {}) {
 
     if (!response.ok) {
       const errorData = await response.json();
-      throw new Error(`Cloudinary upload failed: ${errorData.error?.message || response.statusText}`);
+      throw new Error(`Cloudinary upload failed: ${getCloudinaryErrorMessage(errorData, response.statusText)}`);
     }
 
     return await response.json();
