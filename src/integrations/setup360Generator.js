@@ -1,0 +1,212 @@
+/**
+ * Setup 360 Generator Integration
+ * This file connects the 360 generator components to the existing app
+ * Add this import to your app.js to enable both Option A and Option B
+ */
+
+import { create360GeneratorModal, add360GeneratorStyles } from '../components/360Generator.js';
+import { createProfileModal, addProfileStyles } from '../components/Profile.js';
+
+/**
+ * Initialize 360 Generator in the existing app
+ * Call this after your app initialization
+ * @param {Object} options - Configuration options
+ * @param {Function} options.getSession - Function to get current Supabase session
+ * @param {HTMLElement} options.tourOverlay - The tour mode overlay element (optional)
+ */
+export function setup360Generator(options = {}) {
+  const { getSession = () => null, tourOverlay = null } = options;
+
+  // Add CSS styles
+  add360GeneratorStyles();
+  addProfileStyles();
+
+  // Create modal instances
+  const generatorModal = create360GeneratorModal({
+    userId: () => getSession()?.user?.id || null,
+    onComplete: (result) => {
+      console.log('360 Image generated:', result.imageUrl);
+      // Try to load into the current 360 viewer
+      loadImageIntoViewer(result.imageUrl);
+    },
+    onError: (error) => {
+      console.error('Generation error:', error);
+      alert('Error generating 360 image: ' + (error.message || error));
+    }
+  });
+
+  const profileModal = createProfileModal({
+    userId: () => getSession()?.user?.id || null,
+    onSelectLocation: (location) => {
+      console.log('Loading saved location:', location.imageUrl);
+      loadImageIntoViewer(location.imageUrl);
+    },
+    onClose: () => {
+      // Refresh modals when profile closes
+    },
+    onGenerateNew: () => {
+      // This is called when user clicks "Generate New" in Profile
+      const userId = getSession()?.user?.id;
+      if (!userId) {
+        alert('Please log in to generate 360 images');
+        return;
+      }
+      generatorModal.open();
+    }
+  });
+
+  /**
+   * Load image into the 360 viewer
+   * @param {string} imageUrl - URL of the 360 image
+   */
+  function loadImageIntoViewer(imageUrl) {
+    try {
+      // Method 1: Try to find the sphere directly
+      const sphere = document.querySelector('.tour360 canvas')?.nextElementSibling?.scene?.children?.[0];
+      
+      if (sphere && sphere.material && sphere.material.map) {
+        const textureLoader = new THREE.TextureLoader();
+        textureLoader.load(imageUrl, (texture) => {
+          texture.colorSpace = THREE.SRGBColorSpace;
+          sphere.material.map = texture;
+          sphere.material.needsUpdate = true;
+          console.log('Loaded 360 image into viewer');
+        });
+        return;
+      }
+
+      // Method 2: Try to access through window object
+      if (window.sphere && window.THREE) {
+        const textureLoader = new THREE.TextureLoader();
+        textureLoader.load(imageUrl, (texture) => {
+          texture.colorSpace = THREE.SRGBColorSpace;
+          window.sphere.material.map = texture;
+          window.sphere.material.needsUpdate = true;
+          console.log('Loaded 360 image into viewer (method 2)');
+        });
+        return;
+      }
+
+      // Method 3: Try to find by class name
+      const canvas = document.querySelector('.tour360__canvas');
+      if (canvas) {
+        // Find the renderer and scene
+        const renderer = canvas.__threejs_renderer;
+        if (renderer && renderer.scene) {
+          const sphereMesh = renderer.scene.children.find(
+            child => child.type === 'Mesh' && child.geometry?.type === 'SphereGeometry'
+          );
+          if (sphereMesh) {
+            const textureLoader = new THREE.TextureLoader();
+            textureLoader.load(imageUrl, (texture) => {
+              texture.colorSpace = THREE.SRGBColorSpace;
+              sphereMesh.material.map = texture;
+              sphereMesh.material.needsUpdate = true;
+              console.log('Loaded 360 image into viewer (method 3)');
+            });
+            return;
+          }
+        }
+      }
+
+      console.warn('Could not find 360 sphere to load image into. Make sure you are in 360 Tour Mode.');
+      alert('Please enter 360 Tour Mode first to load the generated image.');
+      
+    } catch (error) {
+      console.error('Error loading image into viewer:', error);
+      alert('Error loading image: ' + error.message);
+    }
+  }
+
+  /**
+   * Add Generate button to Tour Mode menu (Option A)
+   */
+  function addGenerateButtonToTourMode() {
+    const checkInterval = setInterval(() => {
+      const overlay = document.querySelector('.tour360');
+      if (overlay) {
+        clearInterval(checkInterval);
+        
+        const actions = overlay.querySelector('.tour360__actions');
+        if (actions && !actions.querySelector('[data-generate-360]')) {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'tour360__btn';
+          btn.textContent = 'Generate 360 Image';
+          btn.dataset.generate360 = 'true';
+          btn.style.marginLeft = '0.5rem';
+          
+          btn.addEventListener('click', () => {
+            const userId = getSession()?.user?.id;
+            if (!userId) {
+              alert('Please log in to generate 360 images');
+              return;
+            }
+            generatorModal.open();
+          });
+          
+          // Insert after Capture button
+          const captureBtn = actions.querySelector('[data-capture]');
+          if (captureBtn) {
+            captureBtn.after(btn);
+          } else {
+            actions.appendChild(btn);
+          }
+          
+          console.log('Added Generate 360 Image button to Tour Mode');
+        }
+      }
+    }, 100);
+  }
+
+  /**
+   * Enhance Profile button to use our modal (Option B)
+   */
+  function enhanceProfileButton() {
+    const checkInterval = setInterval(() => {
+      const overlay = document.querySelector('.tour360');
+      if (overlay) {
+        clearInterval(checkInterval);
+        
+        const profileBtn = overlay.querySelector('[data-auth-open="profile"]');
+        if (profileBtn) {
+          // Store original handler if exists
+          const originalHandler = profileBtn.onclick;
+          
+          profileBtn.addEventListener('click', (e) => {
+            const userId = getSession()?.user?.id;
+            if (!userId) {
+              alert('Please log in to access your profile');
+              return;
+            }
+            
+            // Prevent default if it exists
+            if (originalHandler) {
+              e.preventDefault();
+              e.stopPropagation();
+            }
+            
+            profileModal.open();
+          });
+          
+          console.log('Enhanced Profile button with My Locations');
+        }
+      }
+    }, 100);
+  }
+
+  // Initialize both options
+  addGenerateButtonToTourMode();
+  enhanceProfileButton();
+
+  // Return public methods
+  return {
+    generatorModal,
+    profileModal,
+    loadImageIntoViewer,
+    getSession: () => getSession()
+  };
+}
+
+// Auto-initialize if this module is imported
+export default setup360Generator;
