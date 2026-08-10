@@ -220,6 +220,7 @@ export function createProfileModal(options = {}) {
         </div>
 
         <div class="profile-footer">
+          <button class="profile-btn profile-btn--generate" data-generate-new>Generate New 360 Image</button>
           <button class="profile-btn profile-btn--signout" data-signout>Sign Out</button>
         </div>
       </div>
