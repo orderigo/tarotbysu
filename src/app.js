@@ -5,6 +5,7 @@ import * as THREE from 'three'
 import {startPagodaTour} from './babylon-pagoda-tour'
 import {createClient} from '@supabase/supabase-js'
 import tourPanoramaUrl from './assets/shot-panoramic-composition-living-room.jpg?url'
+import { setup360Generator } from './integrations/setup360Generator.js'
 
 window.THREE = THREE
 
@@ -17,7 +18,8 @@ const getSupabaseMessage = () => supabase
   : 'Supabase is not configured. Add VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY to your Vite environment.'
 
 const escapeHtml = (value = '') => String(value)
-  .replace(/&/g, '&amp;')
+  .replace(/&/g, '&amp;
+')
   .replace(/</g, '&lt;')
   .replace(/>/g, '&gt;')
   .replace(/"/g, '&quot;')
@@ -117,6 +119,11 @@ const createAuthModal = ({onAuthChange} = {}) => {
       modal.remove()
     })
   }
+
+  // Initialize 360 Generator
+  const _360Generator = setup360Generator({
+    getSession: () => currentSession
+  });
 
   if (supabase) {
     supabase.auth.getSession().then(({data}) => fetchProfile(data.session))
@@ -334,6 +341,7 @@ const start360TourMode = () => {
   texture.colorSpace = THREE.SRGBColorSpace
   const sphere = new THREE.Mesh(new THREE.SphereGeometry(500, 96, 64), new THREE.MeshBasicMaterial({map: texture, side: THREE.BackSide}))
   scene.add(sphere)
+    window.sphere = sphere;  // Make sphere accessible for 360 generator
 
   let yaw = 0
   let pitch = 0
