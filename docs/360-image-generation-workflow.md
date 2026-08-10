@@ -3,8 +3,9 @@
 ## Overview
 
 This document describes the complete workflow for generating 360 panoramic images from text descriptions using:
-- **CometAPI** with Gemini models (LLM and Image generation)
-- **Cloudinary** for image storage and CDN delivery
+- **Supabase Edge Function** (`generate-360-image`) for the server-side generation workflow
+- **CometAPI** with Gemini models (LLM and Image generation), called only from the Edge Function
+- **Cloudinary** for image storage and CDN delivery, uploaded only from the Edge Function
 - **Supabase** for user data and saved locations
 
 ## Workflow Diagram
@@ -57,19 +58,10 @@ This document describes the complete workflow for generating 360 panoramic image
 
 ### 1. Environment Variables
 
-Add the following environment variables to your `.env` file or Vercel dashboard:
+Add only public Supabase values to your `.env` file or Vercel dashboard:
 
 ```env
-# CometAPI Configuration
-VITE_COMETAPI_KEY=your-cometapi-key
-VITE_COMETAPI_BASE_URL=https://api.cometapi.com/v1beta
-
-# Cloudinary Configuration
-VITE_CLOUDINARY_CLOUD_NAME=your-cloud-name
-VITE_CLOUDINARY_API_KEY=your-api-key
-VITE_CLOUDINARY_API_SECRET=your-api-secret
-
-# Supabase Configuration (already configured)
+# Supabase Configuration
 VITE_SUPABASE_URL=your-supabase-url
 VITE_SUPABASE_ANON_KEY=your-supabase-anon-key
 ```
@@ -77,6 +69,11 @@ VITE_SUPABASE_ANON_KEY=your-supabase-anon-key
 **Where to get these:**
 - **CometAPI Key**: [https://api.cometapi.com/console/token](https://api.cometapi.com/console/token)
 - **Cloudinary Credentials**: [https://cloudinary.com/console](https://cloudinary.com/console)
+
+
+### 1.1 Supabase Edge Function Secrets
+
+Deploy `supabase/functions/generate-360-image` and keep CometAPI, Cloudinary, and service-role credentials in Supabase secrets instead of browser-visible `VITE_` variables. See `docs/supabase-edge-function-360-generation.md` for the exact commands.
 
 ### 2. Database Setup (Supabase)
 

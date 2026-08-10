@@ -131,7 +131,20 @@ set role = 'editor'
 where email = 'editor@example.com';
 ```
 
-### 5. App ကို run ပါ
+### 5. 360 image generation Edge Function deploy လုပ်ပါ
+
+360 Generate Image workflow က browser ကနေ CometAPI / Cloudinary ကိုတိုက်ရိုက်မခေါ်တော့ဘဲ Supabase Edge Function `generate-360-image` ကိုသုံးပါတယ်။ ဒါကြောင့် CometAPI key, Cloudinary upload preset နဲ့ service role key တွေကို Supabase secrets အဖြစ်ထားပါ။ အသေးစိတ်ကို `docs/supabase-edge-function-360-generation.md` မှာကြည့်နိုင်ပါတယ်။
+
+```bash
+supabase secrets set \
+  COMETAPI_KEY=your-cometapi-key \
+  CLOUDINARY_CLOUD_NAME=your-cloud-name \
+  CLOUDINARY_UPLOAD_PRESET=your-unsigned-upload-preset \
+  SUPABASE_SERVICE_ROLE_KEY=your-service-role-key
+supabase functions deploy generate-360-image
+```
+
+### 6. App ကို run ပါ
 
 ```bash
 npm install
