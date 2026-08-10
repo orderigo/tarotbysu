@@ -128,14 +128,11 @@ export function setup360Generator(options = {}) {
         clearInterval(checkInterval);
         
         const actions = overlay.querySelector('.tour360__actions');
-        if (actions && !actions.querySelector('[data-generate-360]')) {
-          const btn = document.createElement('button');
-          btn.type = 'button';
-          btn.className = 'tour360__btn';
-          btn.textContent = 'Generate 360 Image';
-          btn.dataset.generate360 = 'true';
-          btn.style.marginLeft = '0.5rem';
-          
+        if (!actions) return;
+
+        const attachGenerateHandler = (btn) => {
+          if (!btn || btn.dataset.generate360Ready === 'true') return;
+          btn.dataset.generate360Ready = 'true';
           btn.addEventListener('click', () => {
             const userId = getSession()?.user?.id;
             if (!userId) {
@@ -144,7 +141,17 @@ export function setup360Generator(options = {}) {
             }
             generatorModal.open();
           });
-          
+        };
+
+        let btn = actions.querySelector('[data-generate-360]');
+        if (!btn) {
+          btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'tour360__btn';
+          btn.textContent = 'Generate 360 Image';
+          btn.dataset.generate360 = 'true';
+          btn.style.marginLeft = '0.5rem';
+
           // Insert after Capture button
           const captureBtn = actions.querySelector('[data-capture]');
           if (captureBtn) {
@@ -152,9 +159,11 @@ export function setup360Generator(options = {}) {
           } else {
             actions.appendChild(btn);
           }
-          
+
           console.log('Added Generate 360 Image button to Tour Mode');
         }
+
+        attachGenerateHandler(btn);
       }
     }, 100);
   }
@@ -170,24 +179,21 @@ export function setup360Generator(options = {}) {
         
         const profileBtn = overlay.querySelector('[data-auth-open="profile"]');
         if (profileBtn) {
-          // Store original handler if exists
-          const originalHandler = profileBtn.onclick;
-          
+          const menuList = overlay.querySelector('.tour360__menu-list');
+
           profileBtn.addEventListener('click', (e) => {
+            e.preventDefault();
+            e.stopImmediatePropagation();
+            menuList.hidden = true;
+
             const userId = getSession()?.user?.id;
             if (!userId) {
               alert('Please log in to access your profile');
               return;
             }
-            
-            // Prevent default if it exists
-            if (originalHandler) {
-              e.preventDefault();
-              e.stopPropagation();
-            }
-            
+
             profileModal.open();
-          });
+          }, true);
           
           console.log('Enhanced Profile button with My Locations');
         }
