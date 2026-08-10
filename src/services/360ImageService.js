@@ -1,16 +1,37 @@
 /**
  * 360 Image Generation Service
- * Handles the complete workflow:
- * 1. Generate detailed prompt using LLM (gemini-3.1-flash-lite-preview)
- * 2. Generate 360 image using Image model (gemini-3.1-flash-lite-image)
- * 3. Upload to Cloudinary
- * 4. Save to Supabase (My Locations)
- * 5. Return the Cloudinary URL
+ *
+ * The browser delegates generation, Cloudinary upload, and Supabase persistence
+ * to the `generate-360-image` Supabase Edge Function. That keeps CometAPI and
+ * Cloudinary secrets off the client while preserving the existing UI contract.
  */
 
-import { generate360Image as generate360ImageFromComet } from '../utils/cometapi.js';
-import { uploadBase64Image } from '../utils/cloudinary.js';
 import { supabase } from '../lib/supabaseClient.js';
+
+function requireSupabaseClient() {
+  if (!supabase) {
+    throw new Error('Supabase is not configured. Set VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY.');
+  }
+
+  return supabase;
+}
+
+async function invokeGenerate360Function(payload) {
+  const client = requireSupabaseClient();
+  const { data, error } = await client.functions.invoke('generate-360-image', {
+    body: payload
+  });
+
+  if (error) {
+    throw new Error(error.message || 'Supabase Edge Function invocation failed');
+  }
+
+  if (!data?.success) {
+    throw new Error(data?.error || '360 image generation failed');
+  }
+
+  return data;
+}
 
 /**
  * Generate a 360 panoramic image from a location description
@@ -25,50 +46,17 @@ export async function generate360Image(location, userId, options = {}) {
   const { era = null, folder = '360-images' } = options;
 
   try {
-    // Step 1: Generate 360 image using CometAPI
-    console.log(`Generating 360 image for: ${location}`);
-    const { prompt, imageData } = await generate360ImageFromComet(location, era);
-    console.log(`Generated prompt: ${prompt.substring(0, 100)}...`);
-
-    // Step 2: Upload to Cloudinary
-    console.log('Uploading to Cloudinary...');
-    const cloudinaryResult = await uploadBase64Image(imageData, {
-      folder,
-      public_id: `360-${userId}-${Date.now()}`
+    console.log(`Requesting Supabase Edge Function 360 generation for: ${location}`);
+    const result = await invokeGenerate360Function({
+      location,
+      userId,
+      era,
+      folder
     });
-    
-    const imageUrl = cloudinaryResult.secure_url;
-    console.log(`Cloudinary URL: ${imageUrl}`);
-
-    // Step 3: Save to Supabase (My Locations)
-    console.log('Saving to Supabase...');
-    const { data: savedLocation, error } = await supabase
-      .from('user_locations')
-      .insert({
-        user_id: userId,
-        location_name: location,
-        era: era,
-        image_url: imageUrl,
-        cloudinary_public_id: cloudinaryResult.public_id,
-        prompt_used: prompt,
-        generated_at: new Date().toISOString(),
-        type: '360_panorama'
-      })
-      .select()
-      .single();
-
-    if (error) {
-      console.error('Error saving to Supabase:', error);
-      // Continue even if Supabase save fails
-    }
 
     return {
-      success: true,
-      imageUrl,
-      prompt,
-      cloudinaryResult,
-      savedLocation,
-      timestamp: new Date().toISOString()
+      ...result,
+      timestamp: result.timestamp || new Date().toISOString()
     };
   } catch (error) {
     console.error('Error in generate360Image:', error);
@@ -90,7 +78,8 @@ export async function getMyLocations(userId, options = {}) {
   const { limit = 50, page = 0 } = options;
 
   try {
-    const { data, error } = await supabase
+    const client = requireSupabaseClient();
+    const { data, error } = await client
       .from('user_locations')
       .select('*')
       .eq('user_id', userId)
@@ -117,8 +106,8 @@ export async function getMyLocations(userId, options = {}) {
  */
 export async function deleteLocation(locationId, userId) {
   try {
-    // First, get the location to delete from Cloudinary
-    const { data: location, error: fetchError } = await supabase
+    const client = requireSupabaseClient();
+    const { data: location, error: fetchError } = await client
       .from('user_locations')
       .select('*')
       .eq('id', locationId)
@@ -129,13 +118,7 @@ export async function deleteLocation(locationId, userId) {
       throw new Error('Location not found or unauthorized');
     }
 
-    // Delete from Cloudinary (optional - uncomment if needed)
-    // if (location.cloudinary_public_id) {
-    //   await deleteImage(location.cloudinary_public_id);
-    // }
-
-    // Delete from Supabase
-    const { error: deleteError } = await supabase
+    const { error: deleteError } = await client
       .from('user_locations')
       .delete()
       .eq('id', locationId)
@@ -159,13 +142,11 @@ export async function deleteLocation(locationId, userId) {
  * @returns {Promise<string>} Detailed prompt
  */
 export async function createHistoricalPrompt(location, year) {
-  // Extract Myanmar text if present
   const myanmarMatch = location.match(/[\u1000-\u109F]+/);
   const myanmarText = myanmarMatch ? myanmarMatch[0] : '';
   const englishText = location.replace(/[\u1000-\u109F]/g, '').trim();
 
-  // Create a highly detailed prompt for historical 360 panorama
-  const prompt = `Create a highly detailed, photorealistic 360-degree equirectangular panoramic image of ${englishText || location} in the year ${year}.
+  return `Create a highly detailed, photorealistic 360-degree equirectangular panoramic image of ${englishText || location} in the year ${year}.
 
 Environment Details:
 - Time of day: Golden hour (late afternoon) with warm, soft lighting
@@ -185,53 +166,21 @@ Technical Requirements:
 
 Style: Photorealistic, historically accurate, immersive, cinematic
 Mood: Nostalgic, authentic, culturally rich`;
-
-  return prompt;
 }
 
 /**
- * Generate 360 image with custom prompt
+ * Generate 360 image with custom prompt through the Edge Function
  * @param {string} customPrompt - Custom prompt for generation
  * @param {string} userId - User ID
  * @returns {Promise<Object>} Generation result
  */
 export async function generate360WithCustomPrompt(customPrompt, userId) {
   try {
-    // Use CometAPI directly with custom prompt
-    const { generateImage } = await import('../utils/cometapi.js');
-    const imageData = await generateImage(customPrompt, {
-      generationConfig: {
-        aspectRatio: '2:1'
-      }
+    return await invokeGenerate360Function({
+      customPrompt,
+      userId,
+      folder: '360-images'
     });
-
-    // Upload to Cloudinary
-    const cloudinaryResult = await uploadBase64Image(imageData, {
-      folder: '360-images',
-      public_id: `360-custom-${userId}-${Date.now()}`
-    });
-
-    // Save to Supabase
-    const { data: savedLocation } = await supabase
-      .from('user_locations')
-      .insert({
-        user_id: userId,
-        location_name: 'Custom Generation',
-        image_url: cloudinaryResult.secure_url,
-        cloudinary_public_id: cloudinaryResult.public_id,
-        prompt_used: customPrompt,
-        generated_at: new Date().toISOString(),
-        type: '360_panorama'
-      })
-      .select()
-      .single();
-
-    return {
-      success: true,
-      imageUrl: cloudinaryResult.secure_url,
-      prompt: customPrompt,
-      savedLocation
-    };
   } catch (error) {
     console.error('Error in generate360WithCustomPrompt:', error);
     return {
