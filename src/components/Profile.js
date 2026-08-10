@@ -18,8 +18,11 @@ export function createProfileModal(options = {}) {
   const {
     userId = null,
     onClose = () => {},
-    onSelectLocation = () => {}
+    onSelectLocation = () => {},
+    onGenerateNew = () => {}
   } = options;
+
+  const getUserId = () => (typeof userId === 'function' ? userId() : userId);
 
   let modal = null;
   let currentTab = 'profile';
@@ -29,13 +32,14 @@ export function createProfileModal(options = {}) {
    * Load and display user's saved 360 locations
    */
   async function loadLocations() {
-    if (!userId) {
+    const resolvedUserId = getUserId();
+    if (!resolvedUserId) {
       locationsList.innerHTML = '<p>Please log in to view your saved locations.</p>';
       return;
     }
 
     try {
-      const locations = await getMyLocations(userId);
+      const locations = await getMyLocations(resolvedUserId);
       
       if (locations.length === 0) {
         locationsList.innerHTML = `
@@ -89,7 +93,7 @@ export function createProfileModal(options = {}) {
           
           if (confirm('Are you sure you want to delete this location?')) {
             try {
-              const result = await deleteLocation(locationId, userId);
+              const result = await deleteLocation(locationId, resolvedUserId);
               if (result.success) {
                 // Refresh the list
                 await loadLocations();
@@ -112,13 +116,14 @@ export function createProfileModal(options = {}) {
    * Load profile data
    */
   async function loadProfile() {
-    if (!userId || !supabase) return;
+    const resolvedUserId = getUserId();
+    if (!resolvedUserId || !supabase) return { email: 'User', role: 'viewer' };
 
     try {
       const { data: profile, error } = await supabase
         .from('profiles')
         .select('*')
-        .eq('id', userId)
+        .eq('id', resolvedUserId)
         .single();
 
       if (error || !profile) {
@@ -249,8 +254,14 @@ export function createProfileModal(options = {}) {
       onClose();
     });
 
+    modal.querySelector('[data-generate-new]').addEventListener('click', () => {
+      closeModal();
+      onGenerateNew();
+    });
+
     // Load profile data
-    if (userId) {
+    const resolvedUserId = getUserId();
+    if (resolvedUserId) {
       const profile = await loadProfile();
       profileInfo.innerHTML = `
         <div class="profile-info-item">

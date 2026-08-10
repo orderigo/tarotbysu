@@ -18,8 +18,7 @@ const getSupabaseMessage = () => supabase
   : 'Supabase is not configured. Add VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY to your Vite environment.'
 
 const escapeHtml = (value = '') => String(value)
-  .replace(/&/g, '&amp;
-')
+  .replace(/&/g, '&amp;')
   .replace(/</g, '&lt;')
   .replace(/>/g, '&gt;')
   .replace(/"/g, '&quot;')
@@ -307,6 +306,7 @@ const start360TourMode = () => {
         <button type="button" data-tour-next>Next Guide</button>
         <button type="button" data-gyro>Enable Gyro</button>
         <button type="button" data-capture>Capture Camera</button>
+        <button type="button" data-generate-360>Generate 360 Image</button>
         <button type="button" data-ar>AR Mode</button>
       </div>
       <p class="tour360__status" aria-live="polite">Drag to look around. Tap Tour Guide for Myanmar narration.</p>
