@@ -1,0 +1,51 @@
+--- a/src/app.js
++++ b/src/app.js
+@@ -5,6 +5,7 @@ import * as THREE from 'three'
+ import {startPagodaTour} from './babylon-pagoda-tour'
+ import {createClient} from '@supabase/supabase-js'
+ import tourPanoramaUrl from './assets/shot-panoramic-composition-living-room.jpg?url'
++import { setup360Generator } from './integrations/setup360Generator.js'
+ 
+ window.THREE = THREE
+ 
+@@ -126,6 +127,10 @@ const createAuthModal = ({onAuthChange} = {}) => {
+     },
+   };
+ 
++  // Initialize 360 Generator
++  const _360Generator = setup360Generator({
++    getSession: () => currentSession
++  });
++
+   if (supabase) {
+     supabase.auth.getSession().then(({data}) => fetchProfile(data.session))
+     supabase.auth.onAuthStateChange((_event, session) => fetchProfile(session))
+@@ -324,6 +329,7 @@ const start360TourMode = () => {
+     const camera = new THREE.PerspectiveCamera(70, 1, 0.1, 1200)
+     const texture = new THREE.TextureLoader().load(tourPanoramaUrl, () => renderer.render(scene, camera))
+     texture.colorSpace = THREE.SRGBColorSpace
++    
+     const sphere = new THREE.Mesh(new THREE.SphereGeometry(500, 96, 64), new THREE.MeshBasicMaterial({map: texture, side: THREE.BackSide}))
+     scene.add(sphere)
+ 
+@@ -332,6 +338,8 @@ const start360TourMode = () => {
+     let dragging = false
+     let lastX = 0
+     let lastY = 0
++    
++    window.sphere = sphere;  // Make sphere accessible for 360 generator
+ 
+     let gyroEnabled = false
+     let frameId
+@@ -342,6 +350,10 @@ const start360TourMode = () => {
+     })
+     const resize = () => {
+       renderer.setSize(canvas.clientWidth || window.innerWidth, canvas.clientHeight || window.innerHeight, false)
++      
++      // Update 360 generator with current sphere
++      if (window._360Generator) {
++        window._360Generator.sphere = sphere;
++      }
+       camera.aspect = renderer.domElement.width / Math.max(renderer.domElement.height, 1)
+       camera.updateProjectionMatrix()
+     }
