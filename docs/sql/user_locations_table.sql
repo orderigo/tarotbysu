@@ -60,7 +60,7 @@ $$ language 'plpgsql';
 -- GRANT ALL ON TABLE user_locations TO service_role;
 
 -- Create a view for public access (optional)
-CREATE VIEW IF NOT EXISTS public_user_locations AS
+CREATE OR REPLACE VIEW public_user_locations AS
 SELECT 
   id,
   user_id,
