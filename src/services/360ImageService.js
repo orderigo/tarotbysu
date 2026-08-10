@@ -16,14 +16,37 @@ function requireSupabaseClient() {
   return supabase;
 }
 
+async function getFunctionErrorMessage(error) {
+  if (!error?.context) {
+    return error?.message || 'Supabase Edge Function invocation failed';
+  }
+
+  try {
+    const data = await error.context.json();
+    return data?.error || data?.message || error.message || 'Supabase Edge Function invocation failed';
+  } catch (_parseError) {
+    return error.message || 'Supabase Edge Function invocation failed';
+  }
+}
+
 async function invokeGenerate360Function(payload) {
   const client = requireSupabaseClient();
+  const { data: sessionData } = await client.auth.getSession();
+  const accessToken = sessionData?.session?.access_token;
+
+  if (!accessToken) {
+    throw new Error('Please log in before generating a 360 panorama.');
+  }
+
   const { data, error } = await client.functions.invoke('generate-360-image', {
-    body: payload
+    body: payload,
+    headers: {
+      Authorization: `Bearer ${accessToken}`
+    }
   });
 
   if (error) {
-    throw new Error(error.message || 'Supabase Edge Function invocation failed');
+    throw new Error(await getFunctionErrorMessage(error));
   }
 
   if (!data?.success) {

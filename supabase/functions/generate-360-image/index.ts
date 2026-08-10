@@ -39,13 +39,24 @@ function assertEnv(name: string, value?: string) {
   }
 }
 
-async function parseCometError(response: Response) {
+async function parseResponseError(response: Response) {
   try {
     const data = await response.json();
-    return data?.error?.message || response.statusText;
+    return data?.error?.message || data?.message || response.statusText;
   } catch (_error) {
     return response.statusText;
   }
+}
+
+function getCometAuthorizationHeader() {
+  assertEnv('COMETAPI_KEY', cometApiKey);
+  return cometApiKey!.startsWith('Bearer ') ? cometApiKey! : `Bearer ${cometApiKey}`;
+}
+
+function getInlineImageData(data: { candidates?: Array<{ content?: { parts?: Array<{ inlineData?: { data?: string }, inline_data?: { data?: string } }> } }> }) {
+  const parts = data?.candidates?.[0]?.content?.parts || [];
+  return parts.find((part) => part.inlineData?.data || part.inline_data?.data)?.inlineData?.data
+    || parts.find((part) => part.inlineData?.data || part.inline_data?.data)?.inline_data?.data;
 }
 
 async function generateText(prompt: string) {
@@ -55,7 +66,7 @@ async function generateText(prompt: string) {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
-      Authorization: cometApiKey!
+      Authorization: getCometAuthorizationHeader()
     },
     body: JSON.stringify({
       contents: [{ parts: [{ text: prompt }] }]
@@ -63,7 +74,7 @@ async function generateText(prompt: string) {
   });
 
   if (!response.ok) {
-    throw new Error(`CometAPI prompt generation failed: ${await parseCometError(response)}`);
+    throw new Error(`CometAPI prompt generation failed (${response.status}): ${await parseResponseError(response)}`);
   }
 
   const data = await response.json();
@@ -82,22 +93,22 @@ async function generateImage(prompt: string) {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
-      Authorization: cometApiKey!
+      Authorization: getCometAuthorizationHeader()
     },
     body: JSON.stringify({
       contents: [{ parts: [{ text: prompt }] }],
       generationConfig: {
-        aspectRatio: '2:1'
+        responseModalities: ['TEXT', 'IMAGE']
       }
     })
   });
 
   if (!response.ok) {
-    throw new Error(`CometAPI image generation failed: ${await parseCometError(response)}`);
+    throw new Error(`CometAPI image generation failed (${response.status}): ${await parseResponseError(response)}`);
   }
 
   const data = await response.json();
-  const imageData = data?.candidates?.[0]?.content?.parts?.find((part: { inlineData?: { data?: string } }) => part.inlineData)?.inlineData?.data;
+  const imageData = getInlineImageData(data);
   if (!imageData) {
     throw new Error('CometAPI did not return image data');
   }
@@ -233,6 +244,6 @@ Deno.serve(async (request) => {
       success: false,
       error: error instanceof Error ? error.message : 'Unknown generation error',
       timestamp: new Date().toISOString()
-    }, 500);
+    });
   }
 });
