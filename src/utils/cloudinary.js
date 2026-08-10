@@ -193,9 +193,9 @@ export async function uploadBase64Image(base64Data, options = {}) {
       })
     });
 
-    if (!uploadResponse.ok) {
-      const errorData = await uploadResponse.json();
-      throw new Error(`Cloudinary upload failed: ${errorData.error?.message || uploadResponse.statusText}`);
+    if (!response.ok) {
+      const errorData = await response.json();
+      throw new Error(`Cloudinary upload failed: ${errorData.error?.message || response.statusText}`);
     }
 
     return await response.json();

@@ -23,6 +23,8 @@ export function create360GeneratorModal(options = {}) {
     userId = null
   } = options;
 
+  const getUserId = () => (typeof userId === 'function' ? userId() : userId);
+
   let modal = null;
   let statusElement = null;
   let resultElement = null;
@@ -48,7 +50,7 @@ export function create360GeneratorModal(options = {}) {
       input.disabled = true;
       modal.querySelector('[data-360-generate]').disabled = true;
 
-      const result = await generate360Image(location, userId);
+      const result = await generate360Image(location, getUserId());
       
       if (result.success) {
         showStatus('360 image generated successfully!', 'success');
@@ -74,13 +76,14 @@ export function create360GeneratorModal(options = {}) {
    * Load and display user's saved locations
    */
   async function loadMyLocations() {
-    if (!userId) {
+    const resolvedUserId = getUserId();
+    if (!resolvedUserId) {
       locationsList.innerHTML = '<p>Please log in to view your saved locations.</p>';
       return;
     }
 
     try {
-      const locations = await getMyLocations(userId);
+      const locations = await getMyLocations(resolvedUserId);
       
       if (locations.length === 0) {
         locationsList.innerHTML = '<p>No saved locations yet. Generate your first 360 panorama!</p>';
@@ -122,6 +125,7 @@ export function create360GeneratorModal(options = {}) {
    * Show generation result
    */
   function showResult(result) {
+    resultElement.hidden = false;
     resultElement.innerHTML = `
       <div class="360-result">
         <h3>Generated 360 Panorama</h3>
