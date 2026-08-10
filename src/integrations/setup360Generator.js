@@ -46,11 +46,6 @@ export function setup360Generator(options = {}) {
     },
     onGenerateNew: () => {
       // This is called when user clicks "Generate New" in Profile
-      const userId = getSession()?.user?.id;
-      if (!userId) {
-        alert('Please log in to generate 360 images');
-        return;
-      }
       generatorModal.open();
     }
   });
@@ -134,11 +129,6 @@ export function setup360Generator(options = {}) {
           if (!btn || btn.dataset.generate360Ready === 'true') return;
           btn.dataset.generate360Ready = 'true';
           btn.addEventListener('click', () => {
-            const userId = getSession()?.user?.id;
-            if (!userId) {
-              alert('Please log in to generate 360 images');
-              return;
-            }
             generatorModal.open();
           });
         };
