@@ -302,15 +302,21 @@ export function add360GeneratorStyles() {
     /* 360 Generator Modal Styles */
     .generator360-modal {
       position: fixed;
-      top: 0;
-      left: 0;
-      right: 0;
-      bottom: 0;
+      inset: 0;
       z-index: 10000;
       display: flex;
       align-items: center;
       justify-content: center;
+      box-sizing: border-box;
+      padding: max(12px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
       background: rgba(0, 0, 0, 0.7);
+      overflow: hidden;
+    }
+
+    .generator360-modal *,
+    .generator360-modal *::before,
+    .generator360-modal *::after {
+      box-sizing: border-box;
     }
 
     .generator360-modal-backdrop {
@@ -326,12 +332,14 @@ export function add360GeneratorStyles() {
       position: relative;
       background: #1a1a2e;
       color: #fff;
-      padding: 2rem;
+      padding: clamp(1rem, 4vw, 2rem);
       border-radius: 12px;
-      width: min(720px, calc(100vw - 32px));
-      max-width: 90vw;
-      max-height: min(90vh, 820px);
+      width: min(720px, 100%);
+      max-width: 100%;
+      max-height: min(90dvh, 820px);
       overflow-y: auto;
+      overscroll-behavior: contain;
+      -webkit-overflow-scrolling: touch;
       box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.5);
     }
 
@@ -354,8 +362,10 @@ export function add360GeneratorStyles() {
 
     .generator360-modal-content h2 {
       margin: 0 0 1.5rem;
-      font-size: 1.5rem;
+      padding-right: 3rem;
+      font-size: clamp(1.25rem, 5vw, 1.5rem);
       color: #e94560;
+      line-height: 1.2;
     }
 
     .generator360-modal-content h3 {
@@ -383,7 +393,9 @@ export function add360GeneratorStyles() {
     }
 
     .generator360-input-section input {
+      display: block;
       width: 100%;
+      min-width: 0;
       padding: 0.75rem 1rem;
       border: 2px solid #333;
       border-radius: 8px;
@@ -472,6 +484,7 @@ export function add360GeneratorStyles() {
 
     .generator360-result-actions {
       display: flex;
+      flex-wrap: wrap;
       gap: 1rem;
       margin-bottom: 1rem;
     }
@@ -505,7 +518,7 @@ export function add360GeneratorStyles() {
 
     .generator360-locations-grid {
       display: grid;
-      grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+      grid-template-columns: repeat(auto-fit, minmax(min(200px, 100%), 1fr));
       gap: 1rem;
     }
 
@@ -580,10 +593,16 @@ export function add360GeneratorStyles() {
 
     /* Responsive */
     @media (max-width: 768px) {
+      .generator360-modal {
+        align-items: flex-start;
+        padding: max(10px, env(safe-area-inset-top)) max(10px, env(safe-area-inset-right)) max(10px, env(safe-area-inset-bottom)) max(10px, env(safe-area-inset-left));
+      }
+
       .generator360-modal-content {
-        padding: 1.5rem;
-        width: calc(100vw - 24px);
-        margin: 0.75rem;
+        width: 100%;
+        max-height: calc(100dvh - max(20px, env(safe-area-inset-top)) - max(20px, env(safe-area-inset-bottom)));
+        padding: 1.25rem;
+        border-radius: 16px;
       }
 
       .generator360-result-actions {
@@ -592,6 +611,27 @@ export function add360GeneratorStyles() {
 
       .generator360-btn {
         width: 100%;
+      }
+    }
+
+    @media (max-width: 420px) {
+      .generator360-modal-content {
+        padding: 1rem;
+      }
+
+      .generator360-modal-close {
+        top: 0.5rem;
+        right: 0.5rem;
+      }
+
+      .generator360-input-section,
+      .generator360-locations-section {
+        margin-top: 1rem;
+        margin-bottom: 1rem;
+      }
+
+      .generator360-result {
+        padding: 1rem;
       }
     }
   `;
