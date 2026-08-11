@@ -6,10 +6,16 @@ const corsHeaders = {
   'Access-Control-Allow-Methods': 'POST, OPTIONS'
 };
 
-const cometApiKey = Deno.env.get('COMETAPI_KEY');
+const cometApiKeys = parseSecretList(Deno.env.get('COMETAPI_KEYS') || Deno.env.get('COMETAPI_KEY'));
 const cometBaseUrl = Deno.env.get('COMETAPI_BASE_URL') || 'https://api.cometapi.com/v1beta';
 const cometTextModel = Deno.env.get('COMETAPI_TEXT_MODEL') || 'gemini-3.1-flash-lite-preview';
 const cometImageModel = Deno.env.get('COMETAPI_IMAGE_MODEL') || 'gemini-3.1-flash-lite-image';
+const snapgenApiKey = Deno.env.get('SNAPGEN_API_KEY');
+const snapgenBaseUrl = Deno.env.get('SNAPGEN_BASE_URL') || 'https://api.snapgen.ai/uapi/v1';
+const snapgenImageModel = Deno.env.get('SNAPGEN_IMAGE_MODEL') || 'nano-banana-pro';
+const snapgenAspectRatio = Deno.env.get('SNAPGEN_ASPECT_RATIO') || '16:9';
+const snapgenStyle = Deno.env.get('SNAPGEN_STYLE') || 'Photorealistic';
+const snapgenResolution = Deno.env.get('SNAPGEN_RESOLUTION') || '1K';
 const cloudinaryCloudName = Deno.env.get('CLOUDINARY_CLOUD_NAME');
 const cloudinaryUploadPreset = Deno.env.get('CLOUDINARY_UPLOAD_PRESET');
 const supabaseUrl = Deno.env.get('SUPABASE_URL');
@@ -33,8 +39,15 @@ function jsonResponse(body: Record<string, unknown>, status = 200) {
   });
 }
 
-function assertEnv(name: string, value?: string) {
-  if (!value) {
+function parseSecretList(value?: string | null) {
+  return (value || '')
+    .split(/[\n,]+/)
+    .map((key) => key.trim())
+    .filter(Boolean);
+}
+
+function assertEnv(name: string, value?: string | string[]) {
+  if (Array.isArray(value) ? value.length === 0 : !value) {
     throw new Error(`${name} is not configured for the generate-360-image Edge Function`);
   }
 }
@@ -48,9 +61,25 @@ async function parseResponseError(response: Response) {
   }
 }
 
-function getCometAuthorizationHeader() {
-  assertEnv('COMETAPI_KEY', cometApiKey);
-  return cometApiKey!.startsWith('Bearer ') ? cometApiKey! : `Bearer ${cometApiKey}`;
+function getCometAuthorizationHeader(apiKey: string) {
+  return apiKey.startsWith('Bearer ') ? apiKey : `Bearer ${apiKey}`;
+}
+
+async function fetchWithCometKeyRotation<T>(operation: string, requestFactory: (apiKey: string) => Promise<T>) {
+  assertEnv('COMETAPI_KEYS or COMETAPI_KEY', cometApiKeys);
+  const errors: string[] = [];
+
+  for (const [index, apiKey] of cometApiKeys.entries()) {
+    try {
+      return await requestFactory(apiKey);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      errors.push(`key ${index + 1}: ${message}`);
+      console.warn(`CometAPI ${operation} failed with key ${index + 1}; trying next key if available:`, error);
+    }
+  }
+
+  throw new Error(`CometAPI ${operation} failed for all configured keys: ${errors.join(' | ')}`);
 }
 
 function getInlineImageData(data: { candidates?: Array<{ content?: { parts?: Array<{ inlineData?: { data?: string }, inline_data?: { data?: string } }> } }> }) {
@@ -60,60 +89,125 @@ function getInlineImageData(data: { candidates?: Array<{ content?: { parts?: Arr
 }
 
 async function generateText(prompt: string) {
-  assertEnv('COMETAPI_KEY', cometApiKey);
+  return fetchWithCometKeyRotation('prompt generation', async (apiKey) => {
+    const response = await fetch(`${cometBaseUrl}/models/${cometTextModel}:generateContent`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: getCometAuthorizationHeader(apiKey)
+      },
+      body: JSON.stringify({
+        contents: [{ parts: [{ text: prompt }] }]
+      })
+    });
 
-  const response = await fetch(`${cometBaseUrl}/models/${cometTextModel}:generateContent`, {
+    if (!response.ok) {
+      throw new Error(`CometAPI prompt generation failed (${response.status}): ${await parseResponseError(response)}`);
+    }
+
+    const data = await response.json();
+    const text = data?.candidates?.[0]?.content?.parts?.[0]?.text;
+    if (!text) {
+      throw new Error('CometAPI did not return a prompt candidate');
+    }
+
+    return text;
+  });
+}
+
+async function generateCometImage(prompt: string) {
+  return fetchWithCometKeyRotation('image generation', async (apiKey) => {
+    const response = await fetch(`${cometBaseUrl}/models/${cometImageModel}:generateContent`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: getCometAuthorizationHeader(apiKey)
+      },
+      body: JSON.stringify({
+        contents: [{ parts: [{ text: prompt }] }],
+        generationConfig: {
+          responseModalities: ['TEXT', 'IMAGE']
+        }
+      })
+    });
+
+    if (!response.ok) {
+      throw new Error(`CometAPI image generation failed (${response.status}): ${await parseResponseError(response)}`);
+    }
+
+    const data = await response.json();
+    const imageData = getInlineImageData(data);
+    if (!imageData) {
+      throw new Error('CometAPI did not return image data');
+    }
+
+    return imageData;
+  });
+}
+
+async function imageUrlToBase64(imageUrl: string) {
+  const response = await fetch(imageUrl);
+  if (!response.ok) {
+    throw new Error(`Snapgen image download failed (${response.status}): ${await parseResponseError(response)}`);
+  }
+
+  const contentType = response.headers.get('content-type') || 'image/jpeg';
+  const buffer = await response.arrayBuffer();
+  const bytes = new Uint8Array(buffer);
+  let binary = '';
+  for (let i = 0; i < bytes.length; i += 1) {
+    binary += String.fromCharCode(bytes[i]);
+  }
+
+  return `data:${contentType};base64,${btoa(binary)}`;
+}
+
+async function generateSnapgenImage(prompt: string) {
+  assertEnv('SNAPGEN_API_KEY', snapgenApiKey);
+
+  const formData = new FormData();
+  formData.append('prompt', prompt);
+  formData.append('model', snapgenImageModel);
+  formData.append('aspect_ratio', snapgenAspectRatio);
+  formData.append('style', snapgenStyle);
+  formData.append('resolution', snapgenResolution);
+
+  const response = await fetch(`${snapgenBaseUrl}/generate_image`, {
     method: 'POST',
     headers: {
-      'Content-Type': 'application/json',
-      Authorization: getCometAuthorizationHeader()
+      'x-api-key': snapgenApiKey!
     },
-    body: JSON.stringify({
-      contents: [{ parts: [{ text: prompt }] }]
-    })
+    body: formData
   });
 
+  const data = await response.json().catch(() => null);
   if (!response.ok) {
-    throw new Error(`CometAPI prompt generation failed (${response.status}): ${await parseResponseError(response)}`);
+    throw new Error(`Snapgen image generation failed (${response.status}): ${data?.error_message || data?.message || response.statusText}`);
   }
 
-  const data = await response.json();
-  const text = data?.candidates?.[0]?.content?.parts?.[0]?.text;
-  if (!text) {
-    throw new Error('CometAPI did not return a prompt candidate');
+  if (data?.status === 3) {
+    throw new Error(`Snapgen image generation failed: ${data?.error_message || 'generation failed'}`);
   }
 
-  return text;
+  const imageUrl = data?.generate_result;
+  if (!imageUrl || data?.status === 1) {
+    throw new Error('Snapgen did not return a completed image URL');
+  }
+
+  return imageUrlToBase64(imageUrl);
 }
 
 async function generateImage(prompt: string) {
-  assertEnv('COMETAPI_KEY', cometApiKey);
+  try {
+    return { imageData: await generateCometImage(prompt), provider: 'cometapi' };
+  } catch (cometError) {
+    if (!snapgenApiKey) {
+      throw cometError;
+    }
 
-  const response = await fetch(`${cometBaseUrl}/models/${cometImageModel}:generateContent`, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: getCometAuthorizationHeader()
-    },
-    body: JSON.stringify({
-      contents: [{ parts: [{ text: prompt }] }],
-      generationConfig: {
-        responseModalities: ['TEXT', 'IMAGE']
-      }
-    })
-  });
-
-  if (!response.ok) {
-    throw new Error(`CometAPI image generation failed (${response.status}): ${await parseResponseError(response)}`);
+    console.warn('CometAPI image generation failed; falling back to Snapgen nano-banana-pro:', cometError);
+    return { imageData: await generateSnapgenImage(prompt), provider: 'snapgen' };
   }
-
-  const data = await response.json();
-  const imageData = getInlineImageData(data);
-  if (!imageData) {
-    throw new Error('CometAPI did not return image data');
-  }
-
-  return imageData;
 }
 
 function createLayeredPanoramaRequest(prompt: string) {
@@ -299,7 +393,8 @@ Deno.serve(async (request) => {
 
     const prompt = customPrompt || await generateText(createPromptRequest(location!, payload.era));
     const layeredPanorama = await generateLayeredPanoramaData(prompt);
-    const imageData = await generateImage(prompt);
+    const imageGeneration = await generateImage(prompt);
+    const imageData = imageGeneration.imageData;
     const publicId = `${customPrompt ? '360-custom' : '360'}-${userId}-${Date.now()}`;
     const cloudinaryResult = await uploadToCloudinary(imageData, folder, publicId);
 
@@ -318,6 +413,8 @@ Deno.serve(async (request) => {
           generator: 'supabase-edge-function',
           comet_text_model: customPrompt ? null : cometTextModel,
           comet_image_model: cometImageModel,
+          image_provider: imageGeneration.provider,
+          snapgen_image_model: imageGeneration.provider === 'snapgen' ? snapgenImageModel : null,
           layered_panorama: layeredPanorama
         }
       })
