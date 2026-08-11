@@ -81,7 +81,8 @@ export function createProfileModal(options = {}) {
         btn.addEventListener('click', (e) => {
           e.stopPropagation();
           const url = btn.dataset.url;
-          onSelectLocation({ imageUrl: url });
+          const location = locations.find((item) => item.id === btn.dataset.id);
+          onSelectLocation({ imageUrl: url, metadata: location?.metadata || null, layeredPanorama: location?.metadata?.layered_panorama || null });
           closeModal();
         });
       });

@@ -491,6 +491,7 @@ body {
   font-size: 1rem;
   background: rgba(0, 0, 0, 0.3);
   cursor: pointer;
+  touch-action: manipulation;
 }
 
 .portal-panel__minimize:hover {
@@ -942,6 +943,7 @@ body {
   font-weight: 850;
   background: rgba(124, 224, 255, 0.14);
   cursor: pointer;
+  touch-action: manipulation;
 }
 
 .pagoda-tour__actions [data-close] {
@@ -1265,14 +1267,17 @@ body {
 }
 
 .tour360__actions {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
   gap: 10px;
 }
 
 .tour360__actions button,
 .tour360__download {
-  min-height: 42px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 46px;
   border: 1px solid rgba(255, 255, 255, 0.2);
   border-radius: 999px;
   padding: 10px 14px;
@@ -1282,6 +1287,7 @@ body {
   text-decoration: none;
   background: rgba(124, 224, 255, 0.14);
   cursor: pointer;
+  touch-action: manipulation;
 }
 
 .tour360__actions [data-capture],
@@ -1306,9 +1312,8 @@ body {
     border-radius: 20px;
   }
 
-  .tour360__actions button,
-  .tour360__download {
-    flex: 1 1 auto;
+  .tour360__actions {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 
@@ -1655,7 +1660,7 @@ body {
   overflow-wrap: anywhere;
 }
 
-/* Desktop 360 Tour Mode: align controls to a desktop cockpit layout and add depth cues. */
+/* Desktop 360 Tour Mode: align controls to a desktop cockpit layout. */
 .tour360::before,
 .tour360::after {
   position: absolute;
@@ -1902,5 +1907,22 @@ body {
 
   .tour360__hud--expanded .tour360__content {
     max-height: calc(44vh - 64px);
+  }
+}
+
+/* Hide legacy 3D depth information/decorations in 360 Tour Mode. */
+.tour360__depth-frame,
+.tour360__depth-card {
+  display: none !important;
+}
+
+@media (max-width: 520px) {
+  .tour360__actions {
+    grid-template-columns: 1fr;
+  }
+
+  .tour360__actions button,
+  .tour360__download {
+    width: 100%;
   }
 }
