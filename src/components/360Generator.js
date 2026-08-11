@@ -95,7 +95,7 @@ export function create360GeneratorModal(options = {}) {
 
     const worldButton = resultElement?.querySelector('[data-generate-world]');
     if (worldButton) worldButton.disabled = true;
-    showStatus('TripoSplat is turning this 360 panorama into a Gaussian-splat 3D world. This can take a few minutes...', 'loading');
+    showStatus('Preparing this 360 panorama as an immersive scene world...', 'loading');
 
     try {
       const world = await generate360WorldFromImage(imageUrl, resolvedUserId, {
@@ -109,7 +109,7 @@ export function create360GeneratorModal(options = {}) {
         return;
       }
 
-      showStatus('3D world generated. Loading it into Tour Mode...', 'success');
+      showStatus(world.sceneType === 'panorama_scene' ? '360 scene world ready. Loading it into Tour Mode...' : '3D world generated. Loading it into Tour Mode...', 'success');
       onWorldComplete({...world, sourcePanorama: result});
       closeModal();
     } catch (error) {

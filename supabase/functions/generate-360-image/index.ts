@@ -29,13 +29,16 @@ type GenerateRequest = {
   era?: string | null;
   folder?: string;
   customPrompt?: string;
-  mode?: 'panorama' | 'image_to_3d_world';
+  mode?: 'panorama' | 'image_to_3d_world' | 'poll_3d_world';
   imageUrl?: string;
   locationId?: string | null;
   numGaussians?: number;
   numInferenceSteps?: number;
   guidanceScale?: number;
   outputFormat?: 'ply' | 'splat';
+  predictionId?: string;
+  resultUrl?: string;
+  maxWaitMs?: number;
 };
 
 function jsonResponse(body: Record<string, unknown>, status = 200) {
@@ -340,13 +343,122 @@ function clampNumber(value: unknown, min: number, max: number, fallback: number)
   return Math.min(max, Math.max(min, numberValue));
 }
 
-function getPredictionResultUrl(submitResult: { id?: string; urls?: { get?: string } }) {
-  if (submitResult.urls?.get) return submitResult.urls.get;
-  if (!submitResult.id) throw new Error('WaveSpeed did not return a prediction id');
-  return `https://api.wavespeed.ai/api/v3/predictions/${submitResult.id}/result`;
+type WaveSpeedResult = {
+  id?: string;
+  requestId?: string;
+  prediction_id?: string;
+  predictionId?: string;
+  urls?: { get?: string };
+  data?: WaveSpeedResult;
+  result?: WaveSpeedResult;
+  status?: string;
+  outputs?: unknown[];
+  output?: unknown;
+  error?: string | { message?: string };
+  message?: string;
+  model?: string;
+};
+
+function getWaveSpeedData(result?: WaveSpeedResult | null): WaveSpeedResult {
+  return result?.data || result?.result || result || {};
 }
 
-async function generateTripoSplatWorld(payload: GenerateRequest) {
+function getPredictionId(result?: WaveSpeedResult | null) {
+  const data = getWaveSpeedData(result);
+  return data.id || data.requestId || data.prediction_id || data.predictionId
+    || result?.id || result?.requestId || result?.prediction_id || result?.predictionId;
+}
+
+function getPredictionResultUrl(submitResult: WaveSpeedResult, fallbackPredictionId?: string) {
+  const data = getWaveSpeedData(submitResult);
+  if (data.urls?.get) return data.urls.get;
+  if (submitResult.urls?.get) return submitResult.urls.get;
+
+  const predictionId = getPredictionId(submitResult) || fallbackPredictionId;
+  if (!predictionId) {
+    console.warn('WaveSpeed TripoSplat submission response did not include a prediction id:', submitResult);
+    throw new Error('WaveSpeed did not return a prediction id');
+  }
+
+  return `https://api.wavespeed.ai/api/v3/predictions/${predictionId}/result`;
+}
+
+function getWaveSpeedMessage(result?: WaveSpeedResult | null) {
+  const data = getWaveSpeedData(result);
+  const error = data.error || result?.error;
+  if (typeof error === 'string') return error;
+  return error?.message || data.message || result?.message;
+}
+
+function getWaveSpeedStatus(result?: WaveSpeedResult | null) {
+  const data = getWaveSpeedData(result);
+  return data.status || result?.status;
+}
+
+function isWaveSpeedFailureStatus(status?: string) {
+  return status === 'failed' || status === 'cancelled' || status === 'canceled';
+}
+
+function getWaveSpeedOutputs(result?: WaveSpeedResult | null) {
+  const data = getWaveSpeedData(result);
+  if (Array.isArray(data.outputs)) return data.outputs;
+  if (Array.isArray(result?.outputs)) return result.outputs;
+  if (data.output) return Array.isArray(data.output) ? data.output : [data.output];
+  if (result?.output) return Array.isArray(result.output) ? result.output : [result.output];
+  return [];
+}
+
+function parseCompletedTripoSplatWorld(latestResult: WaveSpeedResult | null, submitResult: WaveSpeedResult | null, resultUrl: string) {
+  const latestData = getWaveSpeedData(latestResult);
+  const outputs = getWaveSpeedOutputs(latestResult);
+  const stringOutput = outputs.find((item: unknown) => typeof item === 'string') as string | undefined;
+  const objectOutput = outputs.find((item: unknown) => typeof item === 'object' && item !== null && ('url' in item || 'file' in item)) as { url?: string; file?: string } | undefined;
+  const worldUrl = stringOutput || objectOutput?.url || objectOutput?.file;
+
+  if (!worldUrl) throw new Error('WaveSpeed completed without a 3D world output URL');
+
+  return {
+    predictionId: getPredictionId(latestResult) || getPredictionId(submitResult),
+    status: getWaveSpeedStatus(latestResult),
+    worldUrl,
+    outputs,
+    resultUrl,
+    model: latestData.model || latestResult?.model || 'tripo3d/triposplat/image-to-3d'
+  };
+}
+
+async function pollTripoSplatWorld(resultUrl: string, submitResult: WaveSpeedResult | null = null) {
+  assertEnv('WAVESPEED_API_KEY', wavespeedApiKey);
+
+  const pollResponse = await fetch(resultUrl, {
+    method: 'GET',
+    headers: { Authorization: `Bearer ${wavespeedApiKey}` }
+  });
+  const latestResult = await pollResponse.json().catch(() => null);
+
+  if (!pollResponse.ok) {
+    throw new Error(`WaveSpeed TripoSplat polling failed (${pollResponse.status}): ${getWaveSpeedMessage(latestResult) || pollResponse.statusText}`);
+  }
+
+  const status = getWaveSpeedStatus(latestResult) || 'processing';
+  if (status === 'completed' || status === 'succeeded') {
+    return parseCompletedTripoSplatWorld(latestResult, submitResult, resultUrl);
+  }
+
+  if (isWaveSpeedFailureStatus(status)) {
+    throw new Error(`WaveSpeed TripoSplat generation ${status}: ${getWaveSpeedMessage(latestResult) || 'unknown error'}`);
+  }
+
+  return {
+    predictionId: getPredictionId(latestResult) || getPredictionId(submitResult),
+    status,
+    pending: true,
+    resultUrl,
+    message: 'WaveSpeed is still processing the 3D world. Continue polling for the result.'
+  };
+}
+
+async function submitTripoSplatWorld(payload: GenerateRequest) {
   assertEnv('WAVESPEED_API_KEY', wavespeedApiKey);
 
   if (!payload.imageUrl) {
@@ -370,50 +482,33 @@ async function generateTripoSplatWorld(payload: GenerateRequest) {
 
   const submitResult = await submitResponse.json().catch(() => null);
   if (!submitResponse.ok) {
-    throw new Error(`WaveSpeed TripoSplat submission failed (${submitResponse.status}): ${submitResult?.error || submitResult?.message || submitResponse.statusText}`);
+    throw new Error(`WaveSpeed TripoSplat submission failed (${submitResponse.status}): ${getWaveSpeedMessage(submitResult) || submitResponse.statusText}`);
   }
 
-  const resultUrl = getPredictionResultUrl(submitResult || {});
+  return {
+    submitResult,
+    resultUrl: getPredictionResultUrl(submitResult || {})
+  };
+}
+
+async function generateTripoSplatWorld(payload: GenerateRequest) {
+  const { submitResult, resultUrl } = await submitTripoSplatWorld(payload);
   const startedAt = Date.now();
-  let latestResult = submitResult;
+  const maxWaitMs = clampNumber(payload.maxWaitMs, 0, 1000 * 60 * 8, 45000);
 
-  while (Date.now() - startedAt < 1000 * 60 * 8) {
+  while (Date.now() - startedAt < maxWaitMs) {
     await new Promise((resolve) => setTimeout(resolve, 2500));
-    const pollResponse = await fetch(resultUrl, {
-      method: 'GET',
-      headers: { Authorization: `Bearer ${wavespeedApiKey}` }
-    });
-    latestResult = await pollResponse.json().catch(() => null);
-
-    if (!pollResponse.ok) {
-      throw new Error(`WaveSpeed TripoSplat polling failed (${pollResponse.status}): ${latestResult?.error || latestResult?.message || pollResponse.statusText}`);
-    }
-
-    const status = latestResult?.status;
-    if (status === 'completed' || status === 'succeeded') {
-      const outputs = Array.isArray(latestResult.outputs) ? latestResult.outputs : [];
-      const stringOutput = outputs.find((item: unknown) => typeof item === 'string') as string | undefined;
-      const objectOutput = outputs.find((item: unknown) => typeof item === 'object' && item !== null && ('url' in item || 'file' in item)) as { url?: string; file?: string } | undefined;
-      const worldUrl = stringOutput || objectOutput?.url || objectOutput?.file;
-
-      if (!worldUrl) throw new Error('WaveSpeed completed without a 3D world output URL');
-
-      return {
-        predictionId: latestResult.id || submitResult?.id,
-        status,
-        worldUrl,
-        outputs,
-        resultUrl,
-        model: latestResult.model || 'tripo3d/triposplat/image-to-3d'
-      };
-    }
-
-    if (status === 'failed' || status === 'cancelled') {
-      throw new Error(`WaveSpeed TripoSplat generation ${status}: ${latestResult?.error || latestResult?.message || 'unknown error'}`);
-    }
+    const result = await pollTripoSplatWorld(resultUrl, submitResult);
+    if (!('pending' in result)) return result;
   }
 
-  throw new Error('WaveSpeed TripoSplat generation timed out after 8 minutes');
+  return {
+    predictionId: getPredictionId(submitResult),
+    status: getWaveSpeedStatus(submitResult) || 'processing',
+    pending: true,
+    resultUrl,
+    message: 'WaveSpeed is still processing the 3D world. Continue polling for the result.'
+  };
 }
 
 async function uploadToCloudinary(imageData: string, folder: string, publicId: string) {
@@ -465,7 +560,7 @@ Deno.serve(async (request) => {
       return jsonResponse({ success: false, error: 'userId is required' }, 400);
     }
 
-    if (payload.mode !== 'image_to_3d_world' && !location && !customPrompt) {
+    if (!['image_to_3d_world', 'poll_3d_world'].includes(payload.mode || 'panorama') && !location && !customPrompt) {
       return jsonResponse({ success: false, error: 'location or customPrompt is required' }, 400);
     }
 
@@ -483,10 +578,12 @@ Deno.serve(async (request) => {
       return jsonResponse({ success: false, error: 'Unauthorized user' }, 401);
     }
 
-    if (payload.mode === 'image_to_3d_world') {
-      const world = await generateTripoSplatWorld(payload);
+    if (payload.mode === 'image_to_3d_world' || payload.mode === 'poll_3d_world') {
+      const world = payload.mode === 'poll_3d_world'
+        ? await pollTripoSplatWorld(payload.resultUrl || getPredictionResultUrl({}, payload.predictionId))
+        : await generateTripoSplatWorld(payload);
 
-      if (payload.locationId) {
+      if (payload.locationId && !('pending' in world)) {
         const { data: existingLocation, error: fetchLocationError } = await supabase
           .from('user_locations')
           .select('metadata')

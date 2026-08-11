@@ -484,10 +484,19 @@ const start360TourMode = () => {
     tripoWorldGroup.clear()
   }
 
-  const loadTripoSplatWorld = ({worldUrl, sourceImageUrl} = {}) => {
+  const loadTripoSplatWorld = ({worldUrl, sourceImageUrl, sceneType} = {}) => {
+    if (sceneType === 'panorama_scene') {
+      const panoramaUrl = sourceImageUrl || worldUrl
+      if (!panoramaUrl) return
+      clearTripoWorld()
+      applyLayeredPanorama({imageUrl: panoramaUrl})
+      status.textContent = 'Generated 360 scene world loaded as an immersive photosphere.'
+      return
+    }
+
     if (!worldUrl) return
     clearTripoWorld()
-    status.textContent = 'Loading generated TripoSplat 3D world...'
+    status.textContent = 'Loading generated TripoSplat 3D object reconstruction...'
 
     if (!/\.ply(\?|#|$)/i.test(worldUrl)) {
       const link = document.createElement('a')
@@ -518,7 +527,7 @@ const start360TourMode = () => {
       points.position.set(0, -18, -80)
       tripoWorldGroup.add(points)
       if (sourceImageUrl) applyLayeredPanorama({imageUrl: sourceImageUrl})
-      status.textContent = 'TripoSplat 3D world loaded. Drag or enable gyro to explore the generated Gaussian point cloud.'
+      status.textContent = 'TripoSplat object reconstruction loaded. Drag or enable gyro to explore the generated Gaussian point cloud.'
     }, undefined, (error) => {
       console.error('Unable to load TripoSplat PLY world:', error)
       status.textContent = '3D world generated, but the browser could not load the PLY file. Check CORS or open the output URL directly.'
