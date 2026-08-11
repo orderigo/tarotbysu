@@ -1947,10 +1947,12 @@ body {
 
 @media (max-width: 720px) {
   .tour360__hud {
-    left: max(10px, env(safe-area-inset-left));
-    right: max(10px, env(safe-area-inset-right));
+    left: 50%;
+    right: auto;
     bottom: max(10px, env(safe-area-inset-bottom));
+    width: min(94vw, calc(100vw - max(20px, env(safe-area-inset-left) + env(safe-area-inset-right))));
     max-height: 52vh;
+    transform: translateX(-50%);
     overflow: hidden;
   }
 
