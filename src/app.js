@@ -747,40 +747,86 @@ const start360TourMode = () => {
     } catch (_error) { return '' }
   }
 
-  const saveModelDownload = (world) => {
-    if (!world?.worldUrl) return
-    const link = document.createElement('a')
-    link.href = world.worldUrl
-    link.target = '_blank'
-    link.rel = 'noopener noreferrer'
-    link.download = `tripo-splat-${Date.now()}.ply`
-    link.textContent = 'Download 3D model'
-    link.className = 'tour360__download'
-    overlay.querySelector('.tour360__content')?.appendChild(link)
-  }
-
   const openCapturedImageViewer = ({ mode, imageUrl, imageData, blob }) => {
     const viewer = document.createElement('div')
     viewer.className = 'capture-workflow'
     const isReconstruction = mode === '3d'
     const isSelfie = mode === 'selfie'
+    const runtime = {renderer: null, frameId: null}
+    const disposeModal3DViewer = () => {
+      if (runtime.frameId) cancelAnimationFrame(runtime.frameId)
+      runtime.scene?.traverse?.((object) => {
+        object.geometry?.dispose?.()
+        object.material?.dispose?.()
+      })
+      runtime.renderer?.dispose?.()
+      runtime.renderer = null
+      runtime.frameId = null
+    }
+    const showModal3DViewer = (world = {}) => {
+      const worldUrl = world.worldUrl || world.outputs?.find((item) => typeof item === 'string')
+      const viewerBody = viewer.querySelector('[data-viewer-body]')
+      if (!worldUrl || !viewerBody) return
+      disposeModal3DViewer()
+      viewerBody.innerHTML = /\.ply(\?|#|$)/i.test(worldUrl)
+        ? '<canvas class="capture-workflow__ply-canvas" aria-label="Generated PLY 3D model viewer"></canvas>'
+        : `<div class="capture-workflow__model-link"><p>Generated 3D model file is ready.</p><a href="${worldUrl}" target="_blank" rel="noopener noreferrer">Open 3D model</a></div>`
+      if (!/\.ply(\?|#|$)/i.test(worldUrl)) return
+      const modalCanvas = viewerBody.querySelector('canvas')
+      const modalRenderer = new THREE.WebGLRenderer({canvas: modalCanvas, antialias: true, alpha: true})
+      const modalScene = new THREE.Scene()
+      const modalCamera = new THREE.PerspectiveCamera(55, 1, 0.01, 1000)
+      modalCamera.position.set(0, 0, 4)
+      modalScene.add(new THREE.AmbientLight(0xffffff, 1.2))
+      runtime.renderer = modalRenderer
+      runtime.scene = modalScene
+      new PLYLoader().load(worldUrl, (geometry) => {
+        geometry.computeBoundingSphere()
+        geometry.center()
+        const material = new THREE.PointsMaterial({
+          size: 0.012,
+          vertexColors: Boolean(geometry.getAttribute('color')),
+          color: geometry.getAttribute('color') ? 0xffffff : 0x8fffc4,
+          transparent: true,
+          opacity: 0.96,
+          sizeAttenuation: true
+        })
+        const points = new THREE.Points(geometry, material)
+        const radius = geometry.boundingSphere?.radius || 1
+        points.scale.setScalar(2.6 / Math.max(radius, 0.001))
+        modalScene.add(points)
+        const renderModel = () => {
+          const {clientWidth, clientHeight} = modalCanvas
+          modalRenderer.setSize(clientWidth || 1, clientHeight || 1, false)
+          modalCamera.aspect = (clientWidth || 1) / Math.max(clientHeight || 1, 1)
+          modalCamera.updateProjectionMatrix()
+          points.rotation.y += 0.006
+          modalRenderer.render(modalScene, modalCamera)
+          runtime.frameId = requestAnimationFrame(renderModel)
+        }
+        renderModel()
+      }, undefined, (error) => {
+        console.error('Unable to load PLY in Captured Image Viewer:', error)
+        viewerBody.innerHTML = `<div class="capture-workflow__model-link"><p>PLY viewer could not load this model.</p><a href="${worldUrl}" target="_blank" rel="noopener noreferrer">Open / download PLY model</a></div>`
+      })
+    }
     viewer.innerHTML = `
       <div class="capture-workflow__card" role="dialog" aria-modal="true" aria-label="Captured Image Viewer">
         <button class="capture-workflow__close" type="button" data-close>&times;</button>
         <p class="capture-workflow__eyebrow">Captured Image Viewer</p>
         <h2>${isReconstruction ? '3D Reconstruction Mode' : isSelfie ? 'Selfie Mode' : 'Normal Mode'}</h2>
-        <img class="capture-workflow__preview" src="${imageUrl}" alt="Captured tour frame">
+        <div data-viewer-body><img class="capture-workflow__preview" src="${imageUrl}" alt="Captured tour frame"></div>
         <p class="capture-workflow__status" data-status>${isReconstruction ? 'Ready to generate a TripoSplat model from this capture.' : isSelfie ? 'Ready to blend this capture with your Profile image using nano-banana-pro.' : 'Ready to save or download this captured image.'}</p>
         <div class="capture-workflow__actions">
           ${isReconstruction ? '<button type="button" data-start-3d>Start 3D Reconstruction</button>' : ''}
-          ${isSelfie ? '<button type="button" data-start-selfie>Generate Travel Photography</button>' : ''}
+          ${isSelfie ? '<button type="button" data-start-selfie>Generate Travel Photography</button><a href="#" data-selfie-download download="ai-travel-photo.png" hidden>Download Travel Photo</a>' : ''}
           <a href="${imageUrl}" download="360-tour-capture.png">Download Capture</a>
           <button type="button" data-save-normal>Save to Profile</button>
         </div>
       </div>`
     document.body.appendChild(viewer)
     const modalStatus = viewer.querySelector('[data-status]')
-    viewer.querySelector('[data-close]').addEventListener('click', () => viewer.remove())
+    viewer.querySelector('[data-close]').addEventListener('click', () => { disposeModal3DViewer(); viewer.remove() })
     viewer.querySelector('[data-save-normal]').addEventListener('click', async () => {
       const userId = authModal.getSession()?.user?.id
       if (!userId) { modalStatus.textContent = 'Please log in before saving to Profile.'; return }
@@ -795,19 +841,21 @@ const start360TourMode = () => {
       if (!profileImageUrl) { modalStatus.textContent = 'Upload a human Profile image in Profile first.'; return }
       modalStatus.textContent = 'Generating travel photography with nano-banana-pro...'
       const result = await generateTravelPhotoFromImages(imageData, profileImageUrl, userId)
-      if (result.success) { download.href = result.imageUrl; download.download = 'ai-travel-photo.png'; download.hidden = false; modalStatus.textContent = 'Travel photo saved to Profile and ready to download.' }
+      const selfieDownload = viewer.querySelector('[data-selfie-download]')
+      if (result.success) { selfieDownload.href = result.imageUrl; selfieDownload.hidden = false; modalStatus.textContent = 'Travel photo saved to Profile and ready to download.' }
       else modalStatus.textContent = result.error || 'Travel photo generation failed.'
     })
-    viewer.querySelector('[data-start-3d]')?.addEventListener('click', async () => {
+    viewer.querySelector('[data-start-3d]')?.addEventListener('click', async (event) => {
       const userId = authModal.getSession()?.user?.id
       if (!userId) { modalStatus.textContent = 'Please log in first.'; return }
+      event.currentTarget.disabled = true
       modalStatus.textContent = 'Saving source capture...'
       const saved = await saveCapturedImage(imageData, userId, { captureType: 'reconstruction_capture' })
-      if (!saved.success) { modalStatus.textContent = saved.error || 'Source save failed.'; return }
+      if (!saved.success) { modalStatus.textContent = saved.error || 'Source save failed.'; event.currentTarget.disabled = false; return }
       modalStatus.textContent = 'Generating TripoSplat PLY 3D model...'
       const world = await generate3DModelFromImage(saved.imageUrl, userId, { locationId: saved.savedLocation?.id })
-      if (world.success) { loadTripoSplatWorld(world); saveModelDownload(world); modalStatus.textContent = '3D model saved to Profile metadata and loaded in PLY viewer.' }
-      else modalStatus.textContent = world.error || '3D reconstruction failed.'
+      if (world.success) { showModal3DViewer(world); modalStatus.textContent = 'Captured Image Viewer switched to the generated 3D PLY viewer and saved the model metadata to Profile.' }
+      else { modalStatus.textContent = world.error || '3D reconstruction failed.'; event.currentTarget.disabled = false }
     })
   }
 
