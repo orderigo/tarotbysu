@@ -124,15 +124,14 @@ export function setup360Generator(options = {}) {
 
 
   /**
-   * Load a generated TripoSplat world into the active 360 tour as an explorable
-   * point-cloud overlay. PLY output is rendered directly; SPLAT output is
-   * advertised as a download/open link because browser-native decoding requires
-   * a dedicated Gaussian-splat renderer.
+   * Load a generated world into the active 360 tour. Full panorama scenes are
+   * applied as an immersive photosphere; TripoSplat PLY output is rendered as an
+   * object-focused point-cloud overlay; SPLAT output is advertised as a link.
    * @param {Object} world - TripoSplat generation result
    */
   function loadWorldIntoViewer(world = {}) {
     const worldUrl = world.worldUrl || world.outputs?.find((item) => typeof item === 'string');
-    if (!worldUrl) {
+    if (!worldUrl && world.sceneType !== 'panorama_scene') {
       alert('3D world output URL was not returned.');
       return;
     }

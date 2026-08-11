@@ -29,6 +29,41 @@ async function getFunctionErrorMessage(error) {
   }
 }
 
+
+function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+async function poll360WorldUntilComplete(initialWorld, userId, options = {}) {
+  let world = initialWorld;
+  const startedAt = Date.now();
+  const timeoutMs = options.pollTimeoutMs || 1000 * 60 * 12;
+  const intervalMs = options.pollIntervalMs || 10000;
+
+  while (world?.pending && Date.now() - startedAt < timeoutMs) {
+    await sleep(intervalMs);
+    world = await invokeGenerate360Function({
+      mode: 'poll_3d_world',
+      userId,
+      locationId: options.locationId || null,
+      imageUrl: options.imageUrl || null,
+      predictionId: world.predictionId,
+      resultUrl: world.resultUrl,
+      outputFormat: options.outputFormat || 'ply'
+    });
+  }
+
+  if (world?.pending) {
+    return {
+      ...world,
+      success: false,
+      error: 'WaveSpeed is still processing this 3D world. Please try again in a few minutes.'
+    };
+  }
+
+  return world;
+}
+
 async function invokeGenerate360Function(payload) {
   const client = requireSupabaseClient();
   const { data: sessionData } = await client.auth.getSession();
@@ -211,15 +246,33 @@ Mood: Nostalgic, authentic, culturally rich`;
 }
 
 /**
- * Generate an explorable TripoSplat 3D world from a 360 panorama image.
+ * Generate an explorable 360 world scene from a panorama image.
+ *
+ * By default, a 360 panorama is treated as a full scene shell/photosphere because
+ * TripoSplat is optimized for object-centric image-to-3D reconstruction rather
+ * than reconstructing an entire room/world from an equirectangular panorama.
+ * Pass { reconstructionMode: 'tripo_splat' } to request the experimental
+ * object-style Gaussian/PLY reconstruction path.
  * @param {string} imageUrl - Public 360 panorama image URL
  * @param {string} userId - Current user ID
  * @param {Object} options - TripoSplat generation options
  * @returns {Promise<Object>} Result with 3D world URL and metadata
  */
 export async function generate360WorldFromImage(imageUrl, userId, options = {}) {
+  const reconstructionMode = options.reconstructionMode || 'panorama_scene';
+
+  if (reconstructionMode !== 'tripo_splat') {
+    return {
+      success: true,
+      sceneType: 'panorama_scene',
+      worldUrl: imageUrl,
+      sourceImageUrl: imageUrl,
+      message: 'Loaded the 360 panorama as an immersive world scene. Use TripoSplat only for object-focused reconstruction.'
+    };
+  }
+
   try {
-    return await invokeGenerate360Function({
+    const world = await invokeGenerate360Function({
       mode: 'image_to_3d_world',
       imageUrl,
       userId,
@@ -227,7 +280,13 @@ export async function generate360WorldFromImage(imageUrl, userId, options = {}) 
       numGaussians: options.numGaussians || 262144,
       numInferenceSteps: options.numInferenceSteps || 20,
       guidanceScale: options.guidanceScale || 3,
-      outputFormat: options.outputFormat || 'ply'
+      outputFormat: options.outputFormat || 'ply',
+      maxWaitMs: options.maxWaitMs || 45000
+    });
+
+    return poll360WorldUntilComplete(world, userId, {
+      ...options,
+      imageUrl
     });
   } catch (error) {
     console.error('Error in generate360WorldFromImage:', error);
