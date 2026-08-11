@@ -5,6 +5,7 @@ import * as THREE from 'three'
 import {startPagodaTour} from './babylon-pagoda-tour'
 import {createClient} from '@supabase/supabase-js'
 import tourPanoramaUrl from './assets/shot-panoramic-composition-living-room.jpg?url'
+import defaultObjectUrl from './assets/pagoda.glb?url'
 import { setup360Generator } from './integrations/setup360Generator.js'
 import { getLayeredPanoramaFromResult } from './utils/layeredPanorama.js'
 
@@ -133,6 +134,109 @@ const createAuthModal = ({onAuthChange} = {}) => {
   return {open, getSession: () => currentSession, getProfile: () => currentProfile}
 }
 
+
+const DEFAULT_AR_OBJECTS = [
+  {
+    id: 'cultural-pagoda',
+    name: 'Cultural Pagoda Decor',
+    category: 'Cultural',
+    url: defaultObjectUrl,
+    scale: 0.55,
+    description: 'Myanmar cultural 3D object for room decoration.',
+  },
+  {
+    id: 'furniture-table',
+    name: 'Minimal Coffee Table',
+    category: 'Furniture',
+    url: '',
+    scale: 0.7,
+    primitive: 'table',
+    description: 'Lightweight furniture placeholder when no GLB is uploaded.',
+  },
+]
+
+const getStoredArObjects = () => {
+  try {
+    const parsed = JSON.parse(window.localStorage?.getItem('portal-ar-objects') || '[]')
+    return Array.isArray(parsed) ? parsed.filter((item) => item?.name) : []
+  } catch (error) {
+    console.warn('Unable to read saved AR objects', error)
+    return []
+  }
+}
+
+const getArObjectCatalog = () => [...DEFAULT_AR_OBJECTS, ...getStoredArObjects()]
+
+const saveArObject = (object) => {
+  const saved = getStoredArObjects().filter((item) => item.id !== object.id)
+  saved.push(object)
+  window.localStorage?.setItem('portal-ar-objects', JSON.stringify(saved))
+}
+
+const dispatchArObjectCatalog = () => {
+  window.dispatchEvent(new CustomEvent('ar-object-catalog-change', {detail: {objects: getArObjectCatalog()}}))
+}
+
+const createArObjectAdminPanel = ({onObjectsChange} = {}) => {
+  let modal
+  const renderRows = () => getArObjectCatalog().map((item) => `
+    <tr>
+      <td>${escapeHtml(item.name)}</td>
+      <td>${escapeHtml(item.category || 'Decor')}</td>
+      <td>${item.url ? 'GLB/GLTF' : escapeHtml(item.primitive || 'Primitive')}</td>
+    </tr>
+  `).join('')
+
+  const open = () => {
+    modal?.remove()
+    modal = document.createElement('section')
+    modal.className = 'admin-panel'
+    modal.innerHTML = `
+      <div class="admin-panel__dialog" role="dialog" aria-modal="true" aria-labelledby="ar-admin-title">
+        <button class="admin-panel__close" type="button" data-admin-close>&times;</button>
+        <p class="admin-panel__note">Admin panel</p>
+        <h2 id="ar-admin-title">AR Object Library</h2>
+        <p class="admin-panel__status">Add cultural 3D objects or furniture GLB/GLTF URLs for 8th Wall SLAM ground placement. Saved locally and broadcast to the current AR session.</p>
+        <form class="admin-login-form" data-ar-object-form>
+          <label>Object name<input name="name" required placeholder="Burmese Chair / Pagoda Statue"></label>
+          <label>Category<input name="category" placeholder="Furniture, Cultural, Decor"></label>
+          <label>GLB/GLTF URL<input name="url" type="url" placeholder="https://.../model.glb"></label>
+          <label>Scale<input name="scale" type="number" min="0.05" step="0.05" value="0.5"></label>
+          <button type="submit">Add object</button>
+        </form>
+        <div class="admin-panel__toolbar"><button type="button" data-admin-refresh>Refresh Object Selector</button></div>
+        <table><thead><tr><th>Name</th><th>Category</th><th>Asset</th></tr></thead><tbody>${renderRows()}</tbody></table>
+      </div>`
+    document.body.appendChild(modal)
+    modal.querySelectorAll('[data-admin-close]').forEach((button) => button.addEventListener('click', () => modal.remove()))
+    modal.querySelector('[data-admin-refresh]').addEventListener('click', () => { dispatchArObjectCatalog(); onObjectsChange?.(getArObjectCatalog()) })
+    modal.querySelector('[data-ar-object-form]').addEventListener('submit', async (event) => {
+      event.preventDefault()
+      const form = new FormData(event.currentTarget)
+      const object = {
+        id: `admin-${Date.now()}`,
+        name: form.get('name'),
+        category: form.get('category') || 'Decor',
+        url: form.get('url') || '',
+        scale: Number(form.get('scale')) || 0.5,
+        primitive: form.get('url') ? undefined : 'furniture',
+        description: 'Admin-added AR object',
+      }
+      saveArObject(object)
+      if (supabase) {
+        await supabase.from('ar_objects').insert({name: object.name, category: object.category, model_url: object.url, scale: object.scale}).then(({error}) => {
+          if (error) console.warn('Supabase ar_objects insert skipped/failed', error)
+        })
+      }
+      modal.querySelector('tbody').innerHTML = renderRows()
+      event.currentTarget.reset()
+      dispatchArObjectCatalog()
+      onObjectsChange?.(getArObjectCatalog())
+    })
+  }
+  return {open}
+}
+
 const PORTAL_GUIDE_STOPS = [
   {
     title: 'Welcome to the portal',
@@ -240,7 +344,7 @@ const buildTourGuide = ({onStatus, onTranscript} = {}) => {
     'မင်္ဂလာပါ။ 360 Tour Mode ထဲမှ ကြိုဆိုပါတယ်။ မျက်နှာပြင်ကို touch နဲ့ ဘယ်ညာ ဆွဲလှည့်ပြီး ကြည့်နိုင်ပါတယ်။',
     'ဖုန်း gyro ကို အသုံးပြုချင်ရင် Enable Gyro ကိုနှိပ်ပါ။ ဖုန်းကိုလှည့်တာနဲ့ မြင်ကွင်းလည်း လိုက်လှည့်ပါမယ်။',
     'ဓာတ်ပုံရိုက်ချင်ရင် Capture Camera ကိုနှိပ်ပါ။ ပြီးတာနဲ့ Download ခလုတ်ကနေ သိမ်းနိုင်ပါတယ်။',
-    '8th Wall AR ကို သုံးချင်ရင် AR Mode ခလုတ်ကိုနှိပ်ပြီး portal mode ထဲဝင်နိုင်ပါတယ်။',
+    '8th Wall AR ကို သုံးချင်ရင် AR Mode ခလုတ်ကိုနှိပ်ပြီး room ထဲမှာ cultural 3D object / furniture တွေကို ground ပေါ် နေရာချကြည့်နိုင်ပါတယ်။',
   ]
   let index = 0
   const voices = () => synth?.getVoices?.() || []
@@ -308,7 +412,7 @@ const start360TourMode = () => {
         <button type="button" data-gyro>Enable Gyro</button>
         <button type="button" data-capture>Capture Camera</button>
         <button type="button" data-generate-360>Generate 360 Image</button>
-        <button type="button" data-ar>AR Mode</button>
+        <button class="tour360__ar-primary" type="button" data-ar>AR Object Placement</button>
       </div>
       <p class="tour360__status" aria-live="polite">Drag to look around. Tap Tour Guide for Myanmar narration.</p>
       <a class="tour360__download" href="#" download="360-tour-capture.png" hidden>Download photo</a>
@@ -641,43 +745,48 @@ const buildHomePage = ({onExplore, onVRMode, onInteractiveTour}) => {
 
 
 const buildPortalOverlay = () => {
+  const objectCatalog = getArObjectCatalog()
   const panel = document.createElement('section')
   panel.className = 'portal-panel portal-panel--collapsed'
   panel.innerHTML = `
     <div class="portal-panel__header">
       <span class="portal-panel__status"></span>
       <div class="portal-panel__title">
-        <p class="portal-panel__eyebrow">Portal Controls</p>
-        <h1>Door Portal</h1>
+        <p class="portal-panel__eyebrow">AR Object Placement</p>
+        <h1>Decorate Your Room</h1>
       </div>
       <button class="portal-panel__toggle" type="button" aria-expanded="false">Controls</button>
     </div>
     <div class="portal-panel__content">
     <div class="portal-panel__tracking">
-      <p>8th Wall Ground Tracking: <strong>Stable</strong> <span>\u2014 choose a ground point</span></p>
-      <button class="portal-panel__recenter" type="button">Choose ground point</button>
-      <button class="portal-panel__open" type="button">Open Portal</button>
-      <button class="portal-panel__capture" type="button" disabled>Take Portal Photo</button>
+      <p>8th Wall SLAM Ground Tracking: <strong>Stable</strong> <span>\u2014 choose a floor point</span></p>
+      <label class="portal-panel__object-select">Object
+        <select data-ar-object-select>${objectCatalog.map((item) => `<option value="${escapeHtml(item.id)}">${escapeHtml(item.name)}</option>`).join('')}</select>
+      </label>
+      <button class="portal-panel__recenter" type="button">Choose floor point</button>
+      <button class="portal-panel__open" type="button">Place Object</button>
+      <button class="portal-panel__capture" type="button">Take AR Photo</button>
+      <button class="portal-panel__admin" type="button">Admin Objects</button>
       <button class="portal-panel__tour" type="button">360 Tour Mode</button>
     </div>
     <div class="portal-voice" data-state="idle">
       <div>
         <p class="portal-voice__eyebrow">Portal Voice Guide</p>
-        <strong class="portal-voice__status">Enter the portal to hear the preloaded guide.</strong>
+        <strong class="portal-voice__status">Select an object and place it on the floor.</strong>
       </div>
       <button class="portal-voice__toggle" type="button" disabled>Start Guide</button>
       <div class="portal-voice__transcript" aria-live="polite"></div>
     </div>
     <div class="portal-photo" hidden>
       <div>
-        <p class="portal-photo__eyebrow">360 Portal Photo</p>
-        <strong class="portal-photo__status">Enter the portal to take a photo with the 360 background.</strong>
+        <p class="portal-photo__eyebrow">AR Placement Photo</p>
+        <strong class="portal-photo__status">Place an object, then take a photo of it in your room.</strong>
       </div>
-      <a class="portal-photo__download" href="#" download="portal-360-photo.png" hidden>Download photo</a>
+      <a class="portal-photo__download" href="#" download="ar-object-placement.png" hidden>Download photo</a>
     </div>
     <div class="gesture-instruction" aria-live="polite">
       <strong>Ground tracking point</strong>
-      <span>Move your phone, tap the animated ground point position, then press Open Portal.</span>
+      <span>Move your phone, tap a detected floor point, select an object, then press Place Object.</span>
       <meter min="0" max="1" value="1"></meter>
     </div>
     </div>
@@ -687,6 +796,8 @@ const buildPortalOverlay = () => {
   const tracking = panel.querySelector('.portal-panel__tracking')
   const toggleButton = panel.querySelector('.portal-panel__toggle')
   const tourButton = panel.querySelector('.portal-panel__tour')
+  const adminButton = panel.querySelector('.portal-panel__admin')
+  const objectSelect = panel.querySelector('[data-ar-object-select]')
   const recenterButton = panel.querySelector('.portal-panel__recenter')
   const openButton = panel.querySelector('.portal-panel__open')
   const captureButton = panel.querySelector('.portal-panel__capture')
@@ -698,6 +809,10 @@ const buildPortalOverlay = () => {
   const voiceStatus = panel.querySelector('.portal-voice__status')
   const voiceTranscript = panel.querySelector('.portal-voice__transcript')
   let voiceEnabled = false
+  const refreshObjectSelector = (objects = getArObjectCatalog()) => {
+    objectSelect.innerHTML = objects.map((item) => `<option value="${escapeHtml(item.id)}">${escapeHtml(item.name)}</option>`).join('')
+  }
+  const adminPanel = createArObjectAdminPanel({onObjectsChange: refreshObjectSelector})
   const voiceAgent = createPortalSpeechGuide({
     onStatus: ({state, detail}) => {
       voicePanel.dataset.state = state
@@ -734,18 +849,27 @@ const buildPortalOverlay = () => {
     start360TourMode()
   })
 
+  adminButton.addEventListener('click', adminPanel.open)
+
+  objectSelect.addEventListener('change', () => {
+    const object = getArObjectCatalog().find((item) => item.id === objectSelect.value)
+    window.dispatchEvent(new CustomEvent('ar-object-select', {detail: {object}}))
+  })
+
+  window.addEventListener('ar-object-catalog-change', (event) => refreshObjectSelector(event.detail.objects))
+
   recenterButton.addEventListener('click', () => {
     window.dispatchEvent(new CustomEvent('portal-recenter-request'))
   })
 
   openButton.addEventListener('click', () => {
-    window.dispatchEvent(new CustomEvent('portal-open-request'))
+    window.dispatchEvent(new CustomEvent('portal-open-request', {detail: {object: getArObjectCatalog().find((item) => item.id === objectSelect.value)}}))
   })
 
   captureButton.addEventListener('click', () => {
     captureButton.disabled = true
     photoPanel.hidden = false
-    photoStatus.textContent = 'Preparing your 360 portal photo...'
+    photoStatus.textContent = 'Preparing your AR object photo...'
     photoDownload.hidden = true
     window.dispatchEvent(new CustomEvent('portal-photo-capture-request'))
   })
@@ -786,22 +910,22 @@ const buildPortalOverlay = () => {
   })
 
   window.addEventListener('portal-entry-change', (event) => {
-    const status = event.detail.isInsidePortal ? 'Inside portal world' : 'Door Portal threshold'
+    const status = event.detail.isInsidePortal ? 'Object placement active' : 'Object placed on floor'
     panel.dataset.portalState = event.detail.isInsidePortal ? 'inside' : 'outside'
     panel.querySelector('h1').textContent = status
-    captureButton.disabled = !event.detail.isInsidePortal
-    photoPanel.hidden = !event.detail.isInsidePortal
+    captureButton.disabled = false
+    photoPanel.hidden = false
     if (event.detail.isInsidePortal) {
-      photoStatus.textContent = 'Frame the person in the portal, then tap Take Portal Photo.'
+      photoStatus.textContent = 'Frame the placed object, then tap Take AR Photo.'
     }
     voiceButton.disabled = !event.detail.isInsidePortal
     if (event.detail.isInsidePortal) {
-      voiceStatus.textContent = 'Ready inside portal. Tap Start Guide to hear preloaded information.'
+      voiceStatus.textContent = 'Object placement ready. Tap Start Guide for guidance.'
       voiceAgent.announceEntry()
     } else {
       voiceEnabled = false
       voiceAgent.stop()
-      voiceStatus.textContent = 'Enter the portal to hear the preloaded guide.'
+      voiceStatus.textContent = 'Select an object and place it on the floor.'
       photoDownload.hidden = true
     }
   })
@@ -811,10 +935,10 @@ const buildPortalOverlay = () => {
     photoPanel.hidden = false
     if (event.detail?.url) {
       photoDownload.href = event.detail.url
-      photoDownload.download = event.detail.filename || 'portal-360-photo.png'
+      photoDownload.download = event.detail.filename || 'ar-object-placement.png'
       photoDownload.hidden = false
       setControlsExpanded(true)
-      photoStatus.textContent = 'Photo ready. Tap Download photo to save your portal shot.'
+      photoStatus.textContent = 'Photo ready. Tap Download photo to save your AR placement.'
       voiceAgent.announcePhotoReady()
       return
     }

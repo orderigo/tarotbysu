@@ -1926,3 +1926,70 @@ body {
     width: 100%;
   }
 }
+
+.portal-panel__object-select {
+  display: grid;
+  gap: 5px;
+  width: 100%;
+  color: #dce7ff;
+  font-size: 0.78rem;
+  font-weight: 800;
+}
+
+.portal-panel__object-select select {
+  min-height: 42px;
+  border: 1px solid rgba(124, 224, 255, 0.28);
+  border-radius: 14px;
+  padding: 9px 12px;
+  color: #fff;
+  background: rgba(2, 9, 24, 0.86);
+}
+
+@media (max-width: 720px) {
+  .tour360__hud {
+    left: max(10px, env(safe-area-inset-left));
+    right: max(10px, env(safe-area-inset-right));
+    bottom: max(10px, env(safe-area-inset-bottom));
+    max-height: 52vh;
+    overflow: hidden;
+  }
+
+  .tour360__content {
+    overflow-y: auto;
+    padding-right: 2px;
+  }
+
+  .tour360__actions {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  .tour360__actions button,
+  .tour360__download {
+    min-height: 44px;
+    padding: 9px 10px;
+    font-size: 0.82rem;
+    white-space: normal;
+  }
+
+  .tour360__actions [data-ar] {
+    grid-column: 1 / -1;
+    order: -1;
+    min-height: 52px;
+    box-shadow: 0 0 24px rgba(255, 176, 79, 0.4);
+  }
+}
+
+@media (max-width: 420px) {
+  .tour360__actions {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .tour360__header h1 {
+    font-size: 1.05rem;
+  }
+
+  .tour360__header p:not(.tour360__eyebrow) {
+    display: none;
+  }
+}
