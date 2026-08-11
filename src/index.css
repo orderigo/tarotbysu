@@ -1296,6 +1296,14 @@ body {
   background: linear-gradient(135deg, #8fffc4, #7ce0ff);
 }
 
+.tour360__actions [data-generate-360] {
+  grid-column: 1 / -1;
+  min-height: 54px;
+  color: #02111f;
+  background: linear-gradient(135deg, #8fffc4, #7ce0ff);
+  box-shadow: 0 0 26px rgba(124, 224, 255, 0.36);
+}
+
 .tour360__actions [data-ar] {
   color: #211102;
   background: linear-gradient(135deg, #ffd67e, #ff8f2e);
@@ -1972,6 +1980,11 @@ body {
     padding: 9px 10px;
     font-size: 0.82rem;
     white-space: normal;
+  }
+
+  .tour360__actions [data-generate-360] {
+    order: -2;
+    min-height: 52px;
   }
 
   .tour360__actions [data-ar] {

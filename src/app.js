@@ -412,6 +412,7 @@ const start360TourMode = () => {
         <button type="button" data-tour-next>Next Guide</button>
         <button type="button" data-gyro>Enable Gyro</button>
         <button type="button" data-capture>Capture Camera</button>
+        <button class="tour360__generate-primary" type="button" data-generate-360>Generate 360 Image</button>
         <button class="tour360__ar-primary" type="button" data-ar>AR Object Placement</button>
       </div>
       <p class="tour360__status" aria-live="polite">Drag to look around. Tap Tour Guide for Myanmar narration.</p>
