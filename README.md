@@ -137,12 +137,15 @@ where email = 'editor@example.com';
 
 ```bash
 supabase secrets set \
-  COMETAPI_KEY=your-cometapi-key \
+  COMETAPI_KEYS="primary-cometapi-key,secondary-cometapi-key" \
+  SNAPGEN_API_KEY=your-snapgen-api-key \
   CLOUDINARY_CLOUD_NAME=your-cloud-name \
   CLOUDINARY_UPLOAD_PRESET=your-unsigned-upload-preset \
   SUPABASE_SERVICE_ROLE_KEY=your-service-role-key
 supabase functions deploy generate-360-image
 ```
+
+`COMETAPI_KEYS` ကို comma/newline separated multiple keys အဖြစ်ပေးနိုင်ပြီး `COMETAPI_KEY` single key mode ကိုလည်း support လုပ်ထားပါတယ်။ CometAPI image generation မအောင်မြင်တဲ့အခါ `SNAPGEN_API_KEY` ရှိရင် Snapgen `nano-banana-pro` ကို fallback အနေနဲ့သုံးပါမယ်။
 
 ### 6. App ကို run ပါ
 
