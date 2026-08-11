@@ -407,6 +407,7 @@ const start360TourMode = () => {
       </div>
       <div class="tour360__content">
       <div class="tour360__actions">
+        <button type="button" data-generate-360>Generate 360 Image</button>
         <button type="button" data-tour-guide>Tour Guide</button>
         <button type="button" data-tour-next>Next Guide</button>
         <button type="button" data-gyro>Enable Gyro</button>
