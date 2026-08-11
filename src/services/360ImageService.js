@@ -145,7 +145,7 @@ export async function getMyLocations(userId, options = {}) {
       .eq('user_id', userId);
 
     let { data, error } = await selectLocations()
-      .in('type', ['360_panorama', 'normal_capture', 'reconstruction_capture', 'selfie_travel_photo'])
+      .in('type', ['360_panorama', 'normal_capture', 'reconstruction_capture', 'selfie_travel_photo', 'profile_image'])
       .order('generated_at', { ascending: false })
       .range(from, to);
 

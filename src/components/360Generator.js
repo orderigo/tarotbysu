@@ -4,7 +4,7 @@
  * from text descriptions using CometAPI and Cloudinary
  */
 
-import { generate360Image, generate360WorldFromImage, getMyLocations } from '../services/360ImageService.js';
+import { generate360Image, getMyLocations } from '../services/360ImageService.js';
 
 /**
  * Create the 360 generation modal UI
@@ -79,47 +79,6 @@ export function create360GeneratorModal(options = {}) {
     }
   }
 
-
-  async function handleGenerateWorld(result) {
-    const resolvedUserId = getUserId();
-    if (!resolvedUserId) {
-      showStatus('Please log in before generating a 3D world.', 'error');
-      return;
-    }
-
-    const imageUrl = result?.imageUrl;
-    if (!imageUrl) {
-      showStatus('Generate or select a 360 panorama first.', 'error');
-      return;
-    }
-
-    const worldButton = resultElement?.querySelector('[data-generate-world]');
-    if (worldButton) worldButton.disabled = true;
-    showStatus('Preparing this 360 panorama as an immersive scene world...', 'loading');
-
-    try {
-      const world = await generate360WorldFromImage(imageUrl, resolvedUserId, {
-        locationId: result.savedLocation?.id || result.id || null,
-        outputFormat: 'ply'
-      });
-
-      if (!world.success) {
-        showStatus(world.error || '3D world generation failed', 'error');
-        onError(world);
-        return;
-      }
-
-      showStatus(world.sceneType === 'panorama_scene' ? '360 scene world ready. Loading it into Tour Mode...' : '3D world generated. Loading it into Tour Mode...', 'success');
-      onWorldComplete({...world, sourcePanorama: result});
-      closeModal();
-    } catch (error) {
-      showStatus(error.message || '3D world generation failed', 'error');
-      onError(error);
-    } finally {
-      if (worldButton) worldButton.disabled = false;
-    }
-  }
-
   /**
    * Load and display user's saved locations
    */
@@ -181,7 +140,6 @@ export function create360GeneratorModal(options = {}) {
         <img src="${result.imageUrl}" alt="Generated 360 image" class="generator360-result-image">
         <div class="generator360-result-actions">
           <button class="generator360-btn generator360-btn--primary" data-use-image="${result.imageUrl}">Use This Image</button>
-          <button class="generator360-btn generator360-btn--world" type="button" data-generate-world>Generate 3D World</button>
           <button class="generator360-btn" data-copy-url="${result.imageUrl}">Copy URL</button>
         </div>
         <details class="generator360-prompt-details">
@@ -197,7 +155,6 @@ export function create360GeneratorModal(options = {}) {
       closeModal();
     });
 
-    resultElement.querySelector('[data-generate-world]')?.addEventListener('click', () => handleGenerateWorld(result));
 
     resultElement.querySelector('[data-copy-url]')?.addEventListener('click', async () => {
       try {
