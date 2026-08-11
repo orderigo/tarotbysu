@@ -8,6 +8,7 @@ import tourPanoramaUrl from './assets/shot-panoramic-composition-living-room.jpg
 import defaultObjectUrl from './assets/pagoda.glb?url'
 import { setup360Generator } from './integrations/setup360Generator.js'
 import { getLayeredPanoramaFromResult } from './utils/layeredPanorama.js'
+import { PLYLoader } from 'three/addons/loaders/PLYLoader.js'
 
 window.THREE = THREE
 
@@ -462,6 +463,10 @@ const start360TourMode = () => {
   const layeredPanoramaGroup = new THREE.Group()
   scene.add(layeredPanoramaGroup)
 
+  const tripoWorldGroup = new THREE.Group()
+  tripoWorldGroup.name = 'TripoSplat 3D World'
+  scene.add(tripoWorldGroup)
+
   const clearLayeredPanorama = () => {
     layeredPanoramaGroup.children.forEach((child) => {
       child.material?.map?.dispose?.()
@@ -469,6 +474,56 @@ const start360TourMode = () => {
       child.geometry?.dispose?.()
     })
     layeredPanoramaGroup.clear()
+  }
+
+  const clearTripoWorld = () => {
+    tripoWorldGroup.children.forEach((child) => {
+      child.material?.dispose?.()
+      child.geometry?.dispose?.()
+    })
+    tripoWorldGroup.clear()
+  }
+
+  const loadTripoSplatWorld = ({worldUrl, sourceImageUrl} = {}) => {
+    if (!worldUrl) return
+    clearTripoWorld()
+    status.textContent = 'Loading generated TripoSplat 3D world...'
+
+    if (!/\.ply(\?|#|$)/i.test(worldUrl)) {
+      const link = document.createElement('a')
+      link.href = worldUrl
+      link.target = '_blank'
+      link.rel = 'noopener noreferrer'
+      link.textContent = 'Open generated 3D world file'
+      link.className = 'tour360__download'
+      overlay.querySelector('.tour360__content')?.appendChild(link)
+      status.textContent = 'Generated SPLAT file is ready. Open it with a Gaussian-splat viewer from the new link.'
+      return
+    }
+
+    new PLYLoader().load(worldUrl, (geometry) => {
+      geometry.computeBoundingSphere()
+      geometry.center()
+      const material = new THREE.PointsMaterial({
+        size: 0.015,
+        vertexColors: Boolean(geometry.getAttribute('color')),
+        color: geometry.getAttribute('color') ? 0xffffff : 0x8fffc4,
+        transparent: true,
+        opacity: 0.94,
+        sizeAttenuation: true
+      })
+      const points = new THREE.Points(geometry, material)
+      const radius = geometry.boundingSphere?.radius || 1
+      points.scale.setScalar(70 / Math.max(radius, 0.001))
+      points.position.set(0, -18, -80)
+      tripoWorldGroup.add(points)
+      if (sourceImageUrl) applyLayeredPanorama({imageUrl: sourceImageUrl})
+      status.textContent = 'TripoSplat 3D world loaded. Drag or enable gyro to explore the generated Gaussian point cloud.'
+    }, undefined, (error) => {
+      console.error('Unable to load TripoSplat PLY world:', error)
+      status.textContent = '3D world generated, but the browser could not load the PLY file. Check CORS or open the output URL directly.'
+      window.open(worldUrl, '_blank', 'noopener,noreferrer')
+    })
   }
 
 
@@ -554,6 +609,7 @@ const start360TourMode = () => {
 
   window.sphere = sphere;  // Make sphere accessible for 360 generator
   window.loadLayeredPanorama = applyLayeredPanorama
+  window.loadTripoSplatWorld = loadTripoSplatWorld
 
   let yaw = 0
   let pitch = 0
@@ -686,7 +742,9 @@ const start360TourMode = () => {
     window.removeEventListener('deviceorientation', onOrientation)
     guide.stop()
     clearLayeredPanorama()
+    clearTripoWorld()
     delete window.loadLayeredPanorama
+    delete window.loadTripoSplatWorld
     renderer.dispose()
     overlay.remove()
     document.body.classList.remove('tour360-active')

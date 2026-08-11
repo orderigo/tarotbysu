@@ -29,6 +29,10 @@ export function setup360Generator(options = {}) {
       // Try to load into the current 360 viewer
       loadImageIntoViewer(result.imageUrl, result);
     },
+    onWorldComplete: (world) => {
+      console.log('3D world generated:', world.worldUrl);
+      loadWorldIntoViewer(world);
+    },
     onError: (error) => {
       console.error('Generation error:', error);
       alert('Error generating 360 image: ' + (error.message || error));
@@ -118,6 +122,33 @@ export function setup360Generator(options = {}) {
     }
   }
 
+
+  /**
+   * Load a generated TripoSplat world into the active 360 tour as an explorable
+   * point-cloud overlay. PLY output is rendered directly; SPLAT output is
+   * advertised as a download/open link because browser-native decoding requires
+   * a dedicated Gaussian-splat renderer.
+   * @param {Object} world - TripoSplat generation result
+   */
+  function loadWorldIntoViewer(world = {}) {
+    const worldUrl = world.worldUrl || world.outputs?.find((item) => typeof item === 'string');
+    if (!worldUrl) {
+      alert('3D world output URL was not returned.');
+      return;
+    }
+
+    if (typeof window.loadTripoSplatWorld === 'function') {
+      window.loadTripoSplatWorld({ ...world, worldUrl });
+      return;
+    }
+
+    const link = document.createElement('a');
+    link.href = worldUrl;
+    link.target = '_blank';
+    link.rel = 'noopener noreferrer';
+    link.click();
+  }
+
   /**
    * Add Generate button to Tour Mode menu (Option A)
    */
@@ -205,6 +236,7 @@ export function setup360Generator(options = {}) {
     generatorModal,
     profileModal,
     loadImageIntoViewer,
+    loadWorldIntoViewer,
     getSession: () => getSession()
   };
 }
