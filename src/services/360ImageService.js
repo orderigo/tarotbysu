@@ -145,7 +145,7 @@ export async function getMyLocations(userId, options = {}) {
       .eq('user_id', userId);
 
     let { data, error } = await selectLocations()
-      .eq('type', '360_panorama')
+      .in('type', ['360_panorama', 'normal_capture', 'reconstruction_capture', 'selfie_travel_photo'])
       .order('generated_at', { ascending: false })
       .range(from, to);
 
@@ -316,11 +316,55 @@ export async function generate360WithCustomPrompt(customPrompt, userId) {
   }
 }
 
+export async function saveCapturedImage(imageData, userId, options = {}) {
+  try {
+    return await invokeGenerate360Function({
+      mode: 'save_capture',
+      imageData,
+      userId,
+      folder: options.folder || 'captures',
+      location: options.name || 'Captured Image',
+      captureType: options.captureType || 'normal_capture'
+    });
+  } catch (error) {
+    console.error('Error saving captured image:', error);
+    return { success: false, error: error.message };
+  }
+}
+
+export async function generateTravelPhotoFromImages(captureImageData, profileImageUrl, userId, options = {}) {
+  try {
+    return await invokeGenerate360Function({
+      mode: 'travel_photo',
+      imageData: captureImageData,
+      profileImageUrl,
+      userId,
+      folder: options.folder || 'travel-photos',
+      location: options.name || 'AI Travel Photography'
+    });
+  } catch (error) {
+    console.error('Error generating travel photo:', error);
+    return { success: false, error: error.message };
+  }
+}
+
+export async function generate3DModelFromImage(imageUrl, userId, options = {}) {
+  const world = await generate360WorldFromImage(imageUrl, userId, {
+    ...options,
+    reconstructionMode: 'tripo_splat',
+    outputFormat: options.outputFormat || 'ply'
+  });
+  return world;
+}
+
 export default {
   generate360Image,
   getMyLocations,
   deleteLocation,
   createHistoricalPrompt,
   generate360WithCustomPrompt,
-  generate360WorldFromImage
+  generate360WorldFromImage,
+  saveCapturedImage,
+  generateTravelPhotoFromImages,
+  generate3DModelFromImage
 };
