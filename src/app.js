@@ -279,6 +279,16 @@ const start360TourMode = () => {
   overlay.className = 'tour360'
   overlay.innerHTML = `
     <canvas class="tour360__canvas" aria-label="360 Tour Mode panorama viewer"></canvas>
+    <div class="tour360__depth-frame" aria-hidden="true">
+      <span class="tour360__depth-grid"></span>
+      <span class="tour360__depth-orb tour360__depth-orb--near"></span>
+      <span class="tour360__depth-orb tour360__depth-orb--far"></span>
+    </div>
+    <aside class="tour360__depth-card" aria-label="Depth experience note">
+      <span>3D Depth</span>
+      <strong>No glasses needed</strong>
+      <small>Mouse / touch drag and gyro motion create layered mobile + desktop parallax.</small>
+    </aside>
     <header class="tour360__top-header" aria-label="360 Tour Mode header">
       <a class="tour360__brand" href="#tour360-controls">Portal World</a>
       <div class="tour360__menu">
@@ -295,8 +305,8 @@ const start360TourMode = () => {
       <div class="tour360__header">
         <div>
         <p class="tour360__eyebrow">360 Tour Mode</p>
-        <h1>360 Tour without 8th Wall AR</h1>
-        <p>Touch drag နဲ့ 360 view ကို လှည့်ကြည့်နိုင်ပြီး phone gyro ကိုလည်း အသုံးပြုနိုင်ပါတယ်။</p>
+        <h1>360 Tour with natural 3D depth</h1>
+        <p>Mouse / touch drag နဲ့ panorama ကို လှည့်ကြည့်နိုင်ပြီး phone gyro + parallax depth layers ကြောင့် 3D glass မလိုပဲ mobile နဲ့ desktop မှာ ပိုနက်တဲ့ experience ဖြစ်စေပါတယ်။</p>
         </div>
         <button class="tour360__toggle" type="button" aria-expanded="true">Hide</button>
       </div>
@@ -336,12 +346,29 @@ const start360TourMode = () => {
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2))
   renderer.outputColorSpace = THREE.SRGBColorSpace
   const scene = new THREE.Scene()
-  const camera = new THREE.PerspectiveCamera(70, 1, 0.1, 1200)
+  const camera = new THREE.PerspectiveCamera(74, 1, 0.1, 1200)
   const texture = new THREE.TextureLoader().load(tourPanoramaUrl, () => renderer.render(scene, camera))
   texture.colorSpace = THREE.SRGBColorSpace
-  const sphere = new THREE.Mesh(new THREE.SphereGeometry(500, 96, 64), new THREE.MeshBasicMaterial({map: texture, side: THREE.BackSide}))
+  const sphere = new THREE.Mesh(new THREE.SphereGeometry(500, 128, 80), new THREE.MeshBasicMaterial({map: texture, side: THREE.BackSide}))
   scene.add(sphere)
-    window.sphere = sphere;  // Make sphere accessible for 360 generator
+
+  const depthGroup = new THREE.Group()
+  const depthMaterial = new THREE.MeshBasicMaterial({color: 0x8fffc4, transparent: true, opacity: 0.18, side: THREE.DoubleSide, depthWrite: false})
+  const glowMaterial = new THREE.MeshBasicMaterial({color: 0x7ce0ff, transparent: true, opacity: 0.12, side: THREE.DoubleSide, depthWrite: false})
+  ;[
+    {radius: 44, tube: 0.08, position: [0, -18, -82], scale: [1.65, 0.36, 1]},
+    {radius: 70, tube: 0.06, position: [-46, -8, -150], scale: [0.42, 1.2, 1]},
+    {radius: 92, tube: 0.05, position: [72, 2, -220], scale: [0.34, 1.35, 1]},
+  ].forEach(({radius, tube, position, scale}, index) => {
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(radius, tube, 96, 8), index === 0 ? depthMaterial : glowMaterial)
+    ring.position.set(...position)
+    ring.scale.set(...scale)
+    ring.rotation.x = Math.PI / 2
+    ring.renderOrder = 2
+    depthGroup.add(ring)
+  })
+  scene.add(depthGroup)
+  window.sphere = sphere;  // Make sphere accessible for 360 generator
 
   let yaw = 0
   let pitch = 0
@@ -350,6 +377,10 @@ const start360TourMode = () => {
   let lastY = 0
   let gyroEnabled = false
   let frameId
+  const pointerDepth = new THREE.Vector2(0, 0)
+  const setPointerDepth = (clientX = window.innerWidth / 2, clientY = window.innerHeight / 2) => {
+    pointerDepth.set((clientX / window.innerWidth - 0.5) * 2, (clientY / window.innerHeight - 0.5) * -2)
+  }
   const guide = buildTourGuide({
     onStatus: (text) => { status.textContent = text },
     onTranscript: (text) => { status.textContent = text },
@@ -361,19 +392,26 @@ const start360TourMode = () => {
   }
   const render = () => {
     if (!gyroEnabled) camera.rotation.set(pitch, yaw, 0, 'YXZ')
+    camera.position.set(pointerDepth.x * 2.8, pointerDepth.y * 1.4, Math.sin(performance.now() * 0.00045) * 0.9)
+    depthGroup.rotation.y = yaw * 0.32 + pointerDepth.x * 0.03
+    depthGroup.rotation.x = pitch * 0.22 - pointerDepth.y * 0.02
     renderer.render(scene, camera)
     frameId = requestAnimationFrame(render)
   }
   const onOrientation = (event) => {
     if (!gyroEnabled || event.alpha == null) return
+    const beta = THREE.MathUtils.clamp(event.beta || 0, -45, 45)
+    const gamma = THREE.MathUtils.clamp(event.gamma || 0, -45, 45)
+    pointerDepth.set(gamma / 45, -beta / 45)
     camera.rotation.set(THREE.MathUtils.degToRad(event.beta || 0) - Math.PI / 2, THREE.MathUtils.degToRad(event.alpha || 0), -THREE.MathUtils.degToRad(event.gamma || 0), 'YXZ')
   }
-  canvas.addEventListener('pointerdown', (event) => { dragging = true; lastX = event.clientX; lastY = event.clientY; canvas.setPointerCapture(event.pointerId) })
+  canvas.addEventListener('pointerdown', (event) => { dragging = true; lastX = event.clientX; lastY = event.clientY; setPointerDepth(event.clientX, event.clientY); canvas.setPointerCapture(event.pointerId) })
   canvas.addEventListener('pointermove', (event) => {
     if (!dragging) return
     gyroEnabled = false
     yaw -= (event.clientX - lastX) * 0.004
     pitch = Math.max(-1.35, Math.min(1.35, pitch - (event.clientY - lastY) * 0.004))
+    setPointerDepth(event.clientX, event.clientY)
     lastX = event.clientX
     lastY = event.clientY
   })
@@ -402,7 +440,7 @@ const start360TourMode = () => {
   overlay.querySelector('[data-gyro]').addEventListener('click', async () => {
     if (typeof window.DeviceOrientationEvent?.requestPermission === 'function') await window.DeviceOrientationEvent.requestPermission()
     gyroEnabled = true
-    status.textContent = 'Phone gyro mode is enabled. Move your phone to look around.'
+    status.textContent = 'Phone gyro depth mode is enabled. Move your phone to look around with no-glasses 3D parallax.'
   })
   overlay.querySelector('[data-capture]').addEventListener('click', () => {
     renderer.render(scene, camera)
