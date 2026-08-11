@@ -186,7 +186,9 @@ export function create360GeneratorModal(options = {}) {
       <div class="generator360-modal-backdrop" data-close-modal></div>
       <div class="generator360-modal-content" role="dialog" aria-modal="true" aria-labelledby="generator360-modal-title">
         <button class="generator360-modal-close" type="button" aria-label="Close" data-close-modal>&times;</button>
+        <p class="generator360-eyebrow">360 Tour Mode</p>
         <h2 id="generator360-modal-title">Generate 360 Panorama</h2>
+        <p class="generator360-lead">Describe a place or historical era, then save and load it into the active 360 tour.</p>
         
         <div class="generator360-input-section">
           <label for="360-location-input">
@@ -309,7 +311,8 @@ export function add360GeneratorStyles() {
       justify-content: center;
       box-sizing: border-box;
       padding: max(12px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
-      background: rgba(0, 0, 0, 0.7);
+      background: rgba(2, 6, 23, 0.72);
+      backdrop-filter: blur(10px);
       overflow: hidden;
     }
 
@@ -330,26 +333,28 @@ export function add360GeneratorStyles() {
 
     .generator360-modal-content {
       position: relative;
-      background: #1a1a2e;
+      background: linear-gradient(135deg, rgba(2, 6, 23, 0.94), rgba(15, 23, 42, 0.86));
       color: #fff;
       padding: clamp(1rem, 4vw, 2rem);
-      border-radius: 12px;
+      border-radius: 24px;
       width: min(720px, 100%);
       max-width: 100%;
       max-height: min(90dvh, 820px);
       overflow-y: auto;
       overscroll-behavior: contain;
       -webkit-overflow-scrolling: touch;
-      box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.5);
+      border: 1px solid rgba(124, 224, 255, 0.28);
+      box-shadow: 0 30px 90px rgba(0, 0, 0, 0.52), inset 0 0 40px rgba(124, 224, 255, 0.08);
     }
 
     .generator360-modal-close {
       position: absolute;
       top: 1rem;
       right: 1rem;
-      background: none;
-      border: none;
-      color: #fff;
+      background: rgba(124, 224, 255, 0.12);
+      border: 1px solid rgba(255, 255, 255, 0.22);
+      border-radius: 50%;
+      color: #eafdff;
       font-size: 2rem;
       cursor: pointer;
       padding: 0.5rem;
@@ -360,18 +365,37 @@ export function add360GeneratorStyles() {
       color: #ff6b6b;
     }
 
+
+    .generator360-eyebrow,
+    .generator360-lead {
+      margin: 0 0 0.75rem;
+    }
+
+    .generator360-eyebrow {
+      color: #8fffc4;
+      font-size: 0.74rem;
+      font-weight: 950;
+      letter-spacing: 0.16em;
+      text-transform: uppercase;
+    }
+
+    .generator360-lead {
+      color: #d9e6ff;
+      line-height: 1.5;
+    }
+
     .generator360-modal-content h2 {
       margin: 0 0 1.5rem;
       padding-right: 3rem;
       font-size: clamp(1.25rem, 5vw, 1.5rem);
-      color: #e94560;
+      color: #f7fbff;
       line-height: 1.2;
     }
 
     .generator360-modal-content h3 {
       margin: 1.5rem 0 1rem;
       font-size: 1.2rem;
-      color: #7ce0ff;
+      color: #8fffc4;
     }
 
     .generator360-input-section {
@@ -397,9 +421,9 @@ export function add360GeneratorStyles() {
       width: 100%;
       min-width: 0;
       padding: 0.75rem 1rem;
-      border: 2px solid #333;
-      border-radius: 8px;
-      background: #16213e;
+      border: 1px solid rgba(124, 224, 255, 0.28);
+      border-radius: 14px;
+      background: rgba(2, 6, 23, 0.72);
       color: #fff;
       font-size: 1rem;
       margin-bottom: 1rem;
@@ -407,7 +431,8 @@ export function add360GeneratorStyles() {
 
     .generator360-input-section input:focus {
       outline: none;
-      border-color: #e94560;
+      border-color: #7ce0ff;
+      box-shadow: 0 0 0 3px rgba(124, 224, 255, 0.16);
     }
 
     .generator360-input-section input::placeholder {
@@ -425,13 +450,13 @@ export function add360GeneratorStyles() {
     }
 
     .generator360-btn--primary {
-      background: linear-gradient(135deg, #e94560, #ff6b6b);
-      color: white;
+      background: linear-gradient(135deg, #8fffc4, #7ce0ff);
+      color: #02111f;
     }
 
     .generator360-btn--primary:hover {
       transform: translateY(-2px);
-      box-shadow: 0 4px 12px rgba(233, 69, 96, 0.4);
+      box-shadow: 0 0 26px rgba(124, 224, 255, 0.36);
     }
 
     .generator360-btn:disabled {
@@ -457,20 +482,22 @@ export function add360GeneratorStyles() {
     }
 
     .generator360-status--success {
-      background: #06d6a0;
-      color: #1a1a2e;
+      background: rgba(143, 255, 196, 0.18);
+      color: #8fffc4;
+      border: 1px solid rgba(143, 255, 196, 0.32);
     }
 
     .generator360-status--error {
-      background: #ff6b6b;
-      color: #1a1a2e;
+      background: rgba(255, 107, 107, 0.18);
+      color: #ffb4b4;
+      border: 1px solid rgba(255, 107, 107, 0.32);
     }
 
     .generator360-result {
       margin-top: 1.5rem;
       padding: 1.5rem;
       background: #16213e;
-      border-radius: 12px;
+      border-radius: 24px;
     }
 
     .generator360-result-image {
@@ -575,8 +602,8 @@ export function add360GeneratorStyles() {
 
     /* Generate button in tour mode */
     .generator360-generate-btn {
-      background: linear-gradient(135deg, #e94560, #ff6b6b);
-      color: white;
+      background: linear-gradient(135deg, #8fffc4, #7ce0ff);
+      color: #02111f;
       border: none;
       padding: 0.75rem 1.5rem;
       border-radius: 8px;
@@ -588,7 +615,7 @@ export function add360GeneratorStyles() {
 
     .generator360-generate-btn:hover {
       transform: translateY(-2px);
-      box-shadow: 0 4px 12px rgba(233, 69, 96, 0.4);
+      box-shadow: 0 0 26px rgba(124, 224, 255, 0.36);
     }
 
     /* Responsive */

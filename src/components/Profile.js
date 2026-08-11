@@ -58,7 +58,7 @@ export function createProfileModal(options = {}) {
               <div class="profile-location-image">
                 <img src="${loc.image_url}" alt="${loc.location_name}" loading="lazy">
                 <div class="profile-location-actions">
-                  <button class="profile-btn profile-btn--use" data-action="use" data-url="${loc.image_url}">
+                  <button class="profile-btn profile-btn--use" data-action="use" data-id="${loc.id}" data-url="${loc.image_url}">
                     <span>Use</span>
                   </button>
                   <button class="profile-btn profile-btn--delete" data-action="delete" data-id="${loc.id}">
@@ -69,7 +69,7 @@ export function createProfileModal(options = {}) {
               <div class="profile-location-info">
                 <h4>${loc.location_name}</h4>
                 <p class="profile-location-era">${loc.era || 'No era specified'}</p>
-                <p class="profile-location-date">${new Date(loc.generated_at).toLocaleDateString()}</p>
+                <p class="profile-location-date">${new Date(loc.generated_at || loc.created_at || Date.now()).toLocaleDateString()}</p>
               </div>
             </div>
           `).join('')}
@@ -316,7 +316,10 @@ export function createProfileModal(options = {}) {
  * Add CSS styles for the Profile modal
  */
 export function addProfileStyles() {
+  if (document.getElementById('profile-modal-styles')) return;
+
   const style = document.createElement('style');
+  style.id = 'profile-modal-styles';
   style.textContent = `
     /* Profile Modal Styles */
     .profile-modal {
