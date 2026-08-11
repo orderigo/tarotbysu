@@ -6,6 +6,7 @@ import {startPagodaTour} from './babylon-pagoda-tour'
 import {createClient} from '@supabase/supabase-js'
 import tourPanoramaUrl from './assets/shot-panoramic-composition-living-room.jpg?url'
 import { setup360Generator } from './integrations/setup360Generator.js'
+import { getLayeredPanoramaFromResult } from './utils/layeredPanorama.js'
 
 window.THREE = THREE
 
@@ -279,16 +280,6 @@ const start360TourMode = () => {
   overlay.className = 'tour360'
   overlay.innerHTML = `
     <canvas class="tour360__canvas" aria-label="360 Tour Mode panorama viewer"></canvas>
-    <div class="tour360__depth-frame" aria-hidden="true">
-      <span class="tour360__depth-grid"></span>
-      <span class="tour360__depth-orb tour360__depth-orb--near"></span>
-      <span class="tour360__depth-orb tour360__depth-orb--far"></span>
-    </div>
-    <aside class="tour360__depth-card" aria-label="Depth experience note">
-      <span>3D Depth</span>
-      <strong>No glasses needed</strong>
-      <small>Mouse / touch drag and gyro motion create layered mobile + desktop parallax.</small>
-    </aside>
     <header class="tour360__top-header" aria-label="360 Tour Mode header">
       <a class="tour360__brand" href="#tour360-controls">Portal World</a>
       <div class="tour360__menu">
@@ -305,8 +296,8 @@ const start360TourMode = () => {
       <div class="tour360__header">
         <div>
         <p class="tour360__eyebrow">360 Tour Mode</p>
-        <h1>360 Tour with natural 3D depth</h1>
-        <p>Mouse / touch drag နဲ့ panorama ကို လှည့်ကြည့်နိုင်ပြီး phone gyro + parallax depth layers ကြောင့် 3D glass မလိုပဲ mobile နဲ့ desktop မှာ ပိုနက်တဲ့ experience ဖြစ်စေပါတယ်။</p>
+        <h1>360 Tour Panorama</h1>
+        <p>Mouse / touch drag နဲ့ panorama ကို လှည့်ကြည့်နိုင်ပြီး phone gyro ကိုလည်း enable လုပ်ကာ ဖုန်းလှည့်သလို မြင်ကွင်းကို သဘာဝကျကျ ထိန်းချုပ်နိုင်ပါတယ်။</p>
         </div>
         <button class="tour360__toggle" type="button" aria-expanded="true">Hide</button>
       </div>
@@ -347,28 +338,107 @@ const start360TourMode = () => {
   renderer.outputColorSpace = THREE.SRGBColorSpace
   const scene = new THREE.Scene()
   const camera = new THREE.PerspectiveCamera(74, 1, 0.1, 1200)
-  const texture = new THREE.TextureLoader().load(tourPanoramaUrl, () => renderer.render(scene, camera))
+  const textureLoader = new THREE.TextureLoader()
+  const texture = textureLoader.load(tourPanoramaUrl, () => renderer.render(scene, camera))
   texture.colorSpace = THREE.SRGBColorSpace
   const sphere = new THREE.Mesh(new THREE.SphereGeometry(500, 128, 80), new THREE.MeshBasicMaterial({map: texture, side: THREE.BackSide}))
   scene.add(sphere)
 
-  const depthGroup = new THREE.Group()
-  const depthMaterial = new THREE.MeshBasicMaterial({color: 0x8fffc4, transparent: true, opacity: 0.18, side: THREE.DoubleSide, depthWrite: false})
-  const glowMaterial = new THREE.MeshBasicMaterial({color: 0x7ce0ff, transparent: true, opacity: 0.12, side: THREE.DoubleSide, depthWrite: false})
-  ;[
-    {radius: 44, tube: 0.08, position: [0, -18, -82], scale: [1.65, 0.36, 1]},
-    {radius: 70, tube: 0.06, position: [-46, -8, -150], scale: [0.42, 1.2, 1]},
-    {radius: 92, tube: 0.05, position: [72, 2, -220], scale: [0.34, 1.35, 1]},
-  ].forEach(({radius, tube, position, scale}, index) => {
-    const ring = new THREE.Mesh(new THREE.TorusGeometry(radius, tube, 96, 8), index === 0 ? depthMaterial : glowMaterial)
-    ring.position.set(...position)
-    ring.scale.set(...scale)
-    ring.rotation.x = Math.PI / 2
-    ring.renderOrder = 2
-    depthGroup.add(ring)
-  })
-  scene.add(depthGroup)
+  const layeredPanoramaGroup = new THREE.Group()
+  scene.add(layeredPanoramaGroup)
+
+  const clearLayeredPanorama = () => {
+    layeredPanoramaGroup.children.forEach((child) => {
+      child.material?.map?.dispose?.()
+      child.material?.dispose?.()
+      child.geometry?.dispose?.()
+    })
+    layeredPanoramaGroup.clear()
+  }
+
+
+  const drawLayerMask = (context, mask, width, height) => {
+    context.beginPath()
+    if (!mask || mask.type === 'full') {
+      context.rect(0, 0, width, height)
+    } else if (mask.type === 'ellipse') {
+      context.ellipse((mask.x + mask.width / 2) * width, (mask.y + mask.height / 2) * height, (mask.width * width) / 2, (mask.height * height) / 2, 0, 0, Math.PI * 2)
+    } else if (mask.type === 'polygon' && Array.isArray(mask.points)) {
+      mask.points.forEach((point, index) => {
+        const x = point.x * width
+        const y = point.y * height
+        if (index === 0) context.moveTo(x, y)
+        else context.lineTo(x, y)
+      })
+      context.closePath()
+    } else {
+      context.rect(mask.x * width, mask.y * height, mask.width * width, mask.height * height)
+    }
+    context.fill()
+  }
+
+  const createSegmentedLayerTexture = (image, layer) => {
+    const width = image?.naturalWidth || image?.width || 2048
+    const height = image?.naturalHeight || image?.height || 1024
+    const canvasTexture = document.createElement('canvas')
+    canvasTexture.width = width
+    canvasTexture.height = height
+    const context = canvasTexture.getContext('2d')
+    if (!context) return null
+    context.drawImage(image, 0, 0, width, height)
+    context.globalCompositeOperation = 'destination-in'
+    const feather = layer.mask?.feather || 0
+    if (feather > 0 && layer.mask?.type !== 'full' && layer.mask?.type !== 'polygon') {
+      const gradient = context.createRadialGradient(width / 2, height / 2, Math.min(width, height) * 0.1, width / 2, height / 2, Math.max(width, height) * 0.7)
+      gradient.addColorStop(0, 'rgba(255,255,255,1)')
+      gradient.addColorStop(Math.max(0.72, 1 - feather), 'rgba(255,255,255,0.86)')
+      gradient.addColorStop(1, 'rgba(255,255,255,0)')
+      context.fillStyle = gradient
+    } else {
+      context.fillStyle = '#fff'
+    }
+    drawLayerMask(context, layer.mask, width, height)
+    const segmentedTexture = new THREE.CanvasTexture(canvasTexture)
+    segmentedTexture.colorSpace = THREE.SRGBColorSpace
+    segmentedTexture.needsUpdate = true
+    return segmentedTexture
+  }
+
+  const applyLayeredPanorama = ({imageUrl, layeredPanorama} = {}) => {
+    if (!imageUrl) return
+    const normalized = getLayeredPanoramaFromResult({layeredPanorama})
+    textureLoader.load(imageUrl, (baseTexture) => {
+      baseTexture.colorSpace = THREE.SRGBColorSpace
+      sphere.material.map?.dispose?.()
+      sphere.material.map = baseTexture
+      sphere.material.needsUpdate = true
+      clearLayeredPanorama()
+
+      normalized.layers.filter((layer) => layer.parallax > 0 || layer.mask?.type !== 'full').forEach((layer, index) => {
+        const layerTexture = createSegmentedLayerTexture(baseTexture.image, layer) || baseTexture.clone()
+        layerTexture.needsUpdate = true
+        const material = new THREE.MeshBasicMaterial({
+          map: layerTexture,
+          side: THREE.BackSide,
+          transparent: true,
+          opacity: layer.opacity,
+          depthWrite: false,
+          depthTest: true,
+          blending: layer.blendMode === 'additive' ? THREE.AdditiveBlending : THREE.NormalBlending
+        })
+        const mesh = new THREE.Mesh(new THREE.SphereGeometry(500 * layer.scale, 128, 80), material)
+        mesh.userData.layeredPanorama = layer
+        mesh.renderOrder = layer.zIndex || index + 1
+        layeredPanoramaGroup.add(mesh)
+      })
+      status.textContent = normalized.layers.length > 1
+        ? 'Segmented layered panorama loaded with inpaint/depth metadata for subtle parallax.'
+        : '360 panorama loaded.'
+    })
+  }
+
   window.sphere = sphere;  // Make sphere accessible for 360 generator
+  window.loadLayeredPanorama = applyLayeredPanorama
 
   let yaw = 0
   let pitch = 0
@@ -376,6 +446,7 @@ const start360TourMode = () => {
   let lastX = 0
   let lastY = 0
   let gyroEnabled = false
+  let gyroTarget = null
   let frameId
   const pointerDepth = new THREE.Vector2(0, 0)
   const setPointerDepth = (clientX = window.innerWidth / 2, clientY = window.innerHeight / 2) => {
@@ -391,24 +462,43 @@ const start360TourMode = () => {
     camera.updateProjectionMatrix()
   }
   const render = () => {
-    if (!gyroEnabled) camera.rotation.set(pitch, yaw, 0, 'YXZ')
-    camera.position.set(pointerDepth.x * 2.8, pointerDepth.y * 1.4, Math.sin(performance.now() * 0.00045) * 0.9)
-    depthGroup.rotation.y = yaw * 0.32 + pointerDepth.x * 0.03
-    depthGroup.rotation.x = pitch * 0.22 - pointerDepth.y * 0.02
+    if (gyroEnabled && gyroTarget) {
+      camera.rotation.x = THREE.MathUtils.lerp(camera.rotation.x, gyroTarget.x, 0.14)
+      camera.rotation.y = THREE.MathUtils.lerp(camera.rotation.y, gyroTarget.y, 0.14)
+      camera.rotation.z = THREE.MathUtils.lerp(camera.rotation.z, gyroTarget.z, 0.14)
+    } else {
+      camera.rotation.set(pitch, yaw, 0, 'YXZ')
+    }
+    camera.position.set(pointerDepth.x * 1.4, pointerDepth.y * 0.7, Math.sin(performance.now() * 0.00045) * 0.35)
+    layeredPanoramaGroup.children.forEach((mesh) => {
+      const layer = mesh.userData.layeredPanorama
+      if (!layer?.parallax || !mesh.material?.map) return
+      mesh.material.map.offset.x = pointerDepth.x * layer.parallax
+      mesh.material.map.offset.y = pointerDepth.y * layer.verticalParallax
+      mesh.rotation.y = yaw * layer.parallax * 0.8
+      mesh.rotation.x = pitch * layer.verticalParallax * 0.8
+    })
     renderer.render(scene, camera)
     frameId = requestAnimationFrame(render)
   }
   const onOrientation = (event) => {
-    if (!gyroEnabled || event.alpha == null) return
-    const beta = THREE.MathUtils.clamp(event.beta || 0, -45, 45)
-    const gamma = THREE.MathUtils.clamp(event.gamma || 0, -45, 45)
-    pointerDepth.set(gamma / 45, -beta / 45)
-    camera.rotation.set(THREE.MathUtils.degToRad(event.beta || 0) - Math.PI / 2, THREE.MathUtils.degToRad(event.alpha || 0), -THREE.MathUtils.degToRad(event.gamma || 0), 'YXZ')
+    if (!gyroEnabled || event.alpha == null || !Number.isFinite(event.alpha)) return
+    const beta = THREE.MathUtils.clamp(Number.isFinite(event.beta) ? event.beta : 0, -75, 75)
+    const gamma = THREE.MathUtils.clamp(Number.isFinite(event.gamma) ? event.gamma : 0, -55, 55)
+    const alpha = THREE.MathUtils.euclideanModulo(event.alpha, 360)
+    pointerDepth.lerp(new THREE.Vector2(gamma / 55, -beta / 75), 0.18)
+    gyroTarget = {
+      x: THREE.MathUtils.degToRad(beta) - Math.PI / 2,
+      y: THREE.MathUtils.degToRad(alpha),
+      z: -THREE.MathUtils.degToRad(gamma),
+    }
   }
   canvas.addEventListener('pointerdown', (event) => { dragging = true; lastX = event.clientX; lastY = event.clientY; setPointerDepth(event.clientX, event.clientY); canvas.setPointerCapture(event.pointerId) })
   canvas.addEventListener('pointermove', (event) => {
     if (!dragging) return
     gyroEnabled = false
+    gyroTarget = null
+    overlay.querySelector('[data-gyro]').textContent = 'Enable Gyro'
     yaw -= (event.clientX - lastX) * 0.004
     pitch = Math.max(-1.35, Math.min(1.35, pitch - (event.clientY - lastY) * 0.004))
     setPointerDepth(event.clientX, event.clientY)
@@ -437,10 +527,28 @@ const start360TourMode = () => {
   overlay.querySelector('[data-auth-open="profile"]').addEventListener('click', () => authModal.open('profile'))
   overlay.querySelector('[data-tour-guide]').addEventListener('click', guide.start)
   overlay.querySelector('[data-tour-next]').addEventListener('click', guide.next)
-  overlay.querySelector('[data-gyro]').addEventListener('click', async () => {
-    if (typeof window.DeviceOrientationEvent?.requestPermission === 'function') await window.DeviceOrientationEvent.requestPermission()
-    gyroEnabled = true
-    status.textContent = 'Phone gyro depth mode is enabled. Move your phone to look around with no-glasses 3D parallax.'
+  overlay.querySelector('[data-gyro]').addEventListener('click', async (event) => {
+    try {
+      if (typeof window.DeviceOrientationEvent?.requestPermission === 'function') {
+        const permission = await window.DeviceOrientationEvent.requestPermission()
+        if (permission !== 'granted') {
+          status.textContent = 'Gyro permission was not granted. You can still drag the panorama manually.'
+          return
+        }
+      }
+      gyroEnabled = !gyroEnabled
+      gyroTarget = null
+      event.currentTarget.textContent = gyroEnabled ? 'Disable Gyro' : 'Enable Gyro'
+      status.textContent = gyroEnabled
+        ? 'Phone gyro is enabled. Move your phone slowly for the smoothest 360 view.'
+        : 'Phone gyro is off. Drag to look around manually.'
+    } catch (error) {
+      gyroEnabled = false
+      gyroTarget = null
+      event.currentTarget.textContent = 'Enable Gyro'
+      status.textContent = 'Gyro is unavailable on this device/browser. Drag to look around manually.'
+      console.warn('Unable to enable device orientation controls:', error)
+    }
   })
   overlay.querySelector('[data-capture]').addEventListener('click', () => {
     renderer.render(scene, camera)
@@ -462,6 +570,8 @@ const start360TourMode = () => {
     window.removeEventListener('resize', resize)
     window.removeEventListener('deviceorientation', onOrientation)
     guide.stop()
+    clearLayeredPanorama()
+    delete window.loadLayeredPanorama
     renderer.dispose()
     overlay.remove()
     document.body.classList.remove('tour360-active')

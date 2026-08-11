@@ -107,7 +107,7 @@ export function create360GeneratorModal(options = {}) {
                 <p>${loc.era || 'No era specified'}</p>
                 <small>${new Date(loc.generated_at).toLocaleDateString()}</small>
               </div>
-              <button class="generator360-location-use" data-url="${loc.image_url}">Use</button>
+              <button class="generator360-location-use" data-location-id="${loc.id}" data-url="${loc.image_url}">Use</button>
             </div>
           `).join('')}
         </div>
@@ -117,7 +117,8 @@ export function create360GeneratorModal(options = {}) {
       locationsList.querySelectorAll('.generator360-location-use').forEach(btn => {
         btn.addEventListener('click', () => {
           const url = btn.dataset.url;
-          onComplete({ imageUrl: url, fromSaved: true });
+          const location = locations.find((item) => item.id === btn.dataset.locationId);
+          onComplete({ imageUrl: url, fromSaved: true, metadata: location?.metadata || null, layeredPanorama: location?.metadata?.layered_panorama || null });
           closeModal();
         });
       });
@@ -149,7 +150,7 @@ export function create360GeneratorModal(options = {}) {
 
     // Add event listeners
     resultElement.querySelector('[data-use-image]')?.addEventListener('click', () => {
-      onComplete({ imageUrl: result.imageUrl });
+      onComplete(result);
       closeModal();
     });
 

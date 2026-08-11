@@ -27,7 +27,7 @@ export function setup360Generator(options = {}) {
     onComplete: (result) => {
       console.log('360 Image generated:', result.imageUrl);
       // Try to load into the current 360 viewer
-      loadImageIntoViewer(result.imageUrl);
+      loadImageIntoViewer(result.imageUrl, result);
     },
     onError: (error) => {
       console.error('Generation error:', error);
@@ -39,7 +39,7 @@ export function setup360Generator(options = {}) {
     userId: () => getSession()?.user?.id || null,
     onSelectLocation: (location) => {
       console.log('Loading saved location:', location.imageUrl);
-      loadImageIntoViewer(location.imageUrl);
+      loadImageIntoViewer(location.imageUrl, location);
     },
     onClose: () => {
       // Refresh modals when profile closes
@@ -54,8 +54,13 @@ export function setup360Generator(options = {}) {
    * Load image into the 360 viewer
    * @param {string} imageUrl - URL of the 360 image
    */
-  function loadImageIntoViewer(imageUrl) {
+  function loadImageIntoViewer(imageUrl, panoramaData = {}) {
     try {
+      if (typeof window.loadLayeredPanorama === 'function') {
+        window.loadLayeredPanorama({ imageUrl, layeredPanorama: panoramaData.layeredPanorama || panoramaData.metadata?.layered_panorama || panoramaData.savedLocation?.metadata?.layered_panorama });
+        return;
+      }
+
       // Method 1: Try to find the sphere directly
       const sphere = document.querySelector('.tour360 canvas')?.nextElementSibling?.scene?.children?.[0];
       
