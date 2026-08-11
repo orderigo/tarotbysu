@@ -1,9 +1,9 @@
-// Defines an 8th Wall XR Camera Pipeline Module that places a ground-tracked
-// door portal and opens the animated door as the visitor approaches it.
+// Defines an 8th Wall XR Camera Pipeline Module that places SLAM-tracked
+// cultural and furniture 3D objects on the detected ground plane.
 import * as THREE from 'three'
 import {LumaSplatsThree} from '@lumaai/luma-web'
 import {GLTFLoader} from 'three/examples/jsm/loaders/GLTFLoader.js'
-import doorModelUrl from './assets/lowpoly_animated_doors_blender_file.glb?url'
+import defaultObjectUrl from './assets/pagoda.glb?url'
 
 const DEFAULT_WORLD_CONFIG = {
   photosphere: {
@@ -26,13 +26,7 @@ const DEFAULT_WORLD_CONFIG = {
   },
 }
 
-const DOOR_REAL_WORLD_HEIGHT_METERS = 5.0
-const DOOR_OPEN_DISTANCE_METERS = 1.5
-const DOOR_CLOSE_DISTANCE_METERS = 2.0
-const DOOR_OPEN_CLOSE_HYSTERESIS = 0.3
-const PORTAL_ENTRY_RADIUS = 3.5
-const PORTAL_EXIT_RADIUS = 4.05
-const PORTAL_ENTRY_DEPTH = 0.5
+const OBJECT_REVEAL_HEIGHT_METERS = 1.2
 const PORTAL_DRAG_SENSITIVITY = 0.0038
 const MAX_TAP_MOVEMENT = 10
 const PLACEMENT_DISTANCE_METERS = 3.6
@@ -86,37 +80,6 @@ const playPortalEntrySound = (() => {
   }
 })()
 
-const playDoorSound = (() => {
-  let doorAudioContext
-  return (isOpening) => {
-    const AudioContext = window.AudioContext || window.webkitAudioContext
-    if (!AudioContext) return
-
-    doorAudioContext ||= new AudioContext()
-    if (doorAudioContext.state === 'suspended') doorAudioContext.resume()
-
-    const now = doorAudioContext.currentTime
-    const gain = doorAudioContext.createGain()
-    gain.gain.setValueAtTime(0.0001, now)
-    gain.gain.exponentialRampToValueAtTime(0.3, now + 0.03)
-    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.8)
-    gain.connect(doorAudioContext.destination)
-
-    const baseFrequency = isOpening ? 220 : 165
-    const endFrequency = isOpening ? 440 : 82.5
-    
-    ;[baseFrequency, baseFrequency * 1.5, baseFrequency * 2].forEach((frequency, index) => {
-      const oscillator = doorAudioContext.createOscillator()
-      oscillator.type = 'sine'
-      oscillator.frequency.setValueAtTime(frequency, now)
-      oscillator.frequency.exponentialRampToValueAtTime(endFrequency * (index + 1), now + 0.6)
-      oscillator.connect(gain)
-      oscillator.start(now + index * 0.02)
-      oscillator.stop(now + 0.7)
-    })
-  }
-})()
-
 export const initScenePipelineModule = () => {
   const clock = new THREE.Clock()
   const groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0)
@@ -129,25 +92,23 @@ export const initScenePipelineModule = () => {
   let hasSmoothedCameraPosition = false
   let marker
   let markerPulse
-  let portal
-  let doorRoot
-  let doorMixer
-  let doorActions = []
-  let doorOpen = false
-  let doorReady = false
+  let placedObjectGroup
+  let placedObjectRoot
+  let objectMixer
+  let objectActions = []
   let portalRaised = false
   let portalWorld
   let lumaSplats
   let photosphere
   let floor
-  let doorCloseTimer = null
+  let selectedArObject = {id: 'cultural-pagoda', name: 'Cultural Pagoda Decor', url: defaultObjectUrl, scale: 0.55}
   let gltfLoader
   let isInsidePortal = false
   let worldConfig = JSON.parse(JSON.stringify(DEFAULT_WORLD_CONFIG))
 
-  const dispatchTrackingStatus = (message = 'Move your phone to choose a ground point, then tap Open Portal.') => {
+  const dispatchTrackingStatus = (message = 'Move your phone to choose a floor point, then tap Place Object.') => {
     window.dispatchEvent(new CustomEvent('portal-tracking-change', {
-      detail: {canEnter: portalRaised, source: '8th-wall-ground', state: 'stable', message},
+      detail: {canEnter: portalRaised, source: '8th-wall-slam-ground', state: 'stable', message},
     }))
   }
 
@@ -159,12 +120,6 @@ export const initScenePipelineModule = () => {
     const dx = camera.position.x - object.position.x
     const dz = camera.position.z - object.position.z
     object.rotation.set(0, Math.atan2(dx, dz), 0)
-  }
-
-  const syncPortalWorld = () => {
-    if (!portalWorld || !portal) return
-    portalWorld.position.copy(portal.position)
-    portalWorld.quaternion.copy(portal.quaternion)
   }
 
   const setPlacementPointFromScreen = (screenX = window.innerWidth / 2, screenY = window.innerHeight / 2) => {
@@ -184,37 +139,23 @@ export const initScenePipelineModule = () => {
       marker.position.copy(selectedGroundPoint)
       orientToCameraOnGround(marker, camera)
     }
-    updatePlacementUi('ready', 'Ground point selected. Press Open Portal to raise the door here.')
+    updatePlacementUi('ready', 'Floor point selected. Choose an object, then press Place Object.')
   }
 
-  const raisePortalAtSelectedPoint = () => {
-    if (!portal || portalRaised) return
+  const raisePortalAtSelectedPoint = (event = {}) => {
+    if (event.detail?.object) selectedArObject = event.detail.object
+    if (!placedObjectGroup) return
     const {camera} = XR8.Threejs.xrScene()
     portalRaised = true
-    portal.visible = true
-    portal.position.copy(selectedGroundPoint)
-    portal.userData.revealProgress = 0
-    orientToCameraOnGround(portal, camera)
+    placedObjectGroup.visible = true
+    placedObjectGroup.position.copy(selectedGroundPoint)
+    placedObjectGroup.userData.revealProgress = 0
+    orientToCameraOnGround(placedObjectGroup, camera)
     if (marker) marker.visible = false
-    syncPortalWorld()
+    loadSelectedArObject()
     playPortalEntrySound()
-    updatePlacementUi('opened', 'Door portal is placed. Walk closer to open the door.')
-    dispatchTrackingStatus('Door portal placed. Walk closer to open it.')
-  }
-
-  const setDoorOpen = (open) => {
-    if (doorOpen === open || !doorReady) return
-    doorOpen = open
-    doorActions.forEach((action) => {
-      action.paused = false
-      action.enabled = true
-      action.setLoop(THREE.LoopOnce, 1)
-      action.clampWhenFinished = true
-      action.timeScale = open ? Math.abs(action.timeScale || 1) : -Math.abs(action.timeScale || 1)
-      if (!open) action.time = action.getClip().duration
-      action.play()
-    })
-    window.dispatchEvent(new CustomEvent('portal-door-change', {detail: {open}}))
+    updatePlacementUi('opened', `${selectedArObject.name || 'AR object'} placed on the detected floor. Drag to adjust or choose another object.`)
+    dispatchTrackingStatus('AR object placed with 8th Wall SLAM ground tracking.')
   }
 
   const createPlacementMarker = (scene) => {
@@ -236,49 +177,68 @@ export const initScenePipelineModule = () => {
     marker = group
   }
 
+  const createFurniturePrimitive = () => {
+    const group = new THREE.Group()
+    const material = new THREE.MeshStandardMaterial({color: 0xc89b6a, roughness: 0.72, metalness: 0.08})
+    const top = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.08, 0.7), material)
+    top.position.y = 0.48
+    group.add(top)
+    ;[-0.42, 0.42].forEach((x) => [-0.25, 0.25].forEach((z) => {
+      const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.045, 0.48, 12), material)
+      leg.position.set(x, 0.24, z)
+      group.add(leg)
+    }))
+    return group
+  }
+
+  const loadSelectedArObject = () => {
+    if (!placedObjectGroup || !gltfLoader) return
+    if (placedObjectRoot) placedObjectGroup.remove(placedObjectRoot)
+    placedObjectRoot = null
+    objectMixer = null
+    objectActions = []
+    const applyObject = (object, animations = []) => {
+      placedObjectRoot = object
+      placedObjectRoot.name = `ar-placement-${selectedArObject.id || 'object'}`
+      placedObjectRoot.traverse?.((child) => {
+        child.castShadow = true
+        child.receiveShadow = true
+      })
+      fitObjectToHeight(placedObjectRoot, selectedArObject.scale || 0.65)
+      placedObjectGroup.add(placedObjectRoot)
+      if (animations.length) {
+        objectMixer = new THREE.AnimationMixer(placedObjectRoot)
+        objectActions = animations.map((clip) => objectMixer.clipAction(clip))
+        objectActions.forEach((action) => action.play())
+      }
+    }
+    if (!selectedArObject.url) {
+      applyObject(createFurniturePrimitive())
+      return
+    }
+    gltfLoader.load(selectedArObject.url, (gltf) => applyObject(gltf.scene, gltf.animations), undefined, (error) => {
+      console.warn('Unable to load admin AR object; using furniture fallback', error)
+      applyObject(createFurniturePrimitive())
+    })
+  }
+
   const createPortal = (scene) => {
     const group = new THREE.Group()
-    group.name = 'ground-door-portal'
+    group.name = 'slam-ar-object-placement-root'
     group.visible = false
     group.userData.revealProgress = 0
     scene.add(group)
 
     const base = new THREE.Mesh(
-      new THREE.CircleGeometry(0.75, 96),
-      new THREE.MeshStandardMaterial({color: 0x1a2945, roughness: 0.78, metalness: 0.18, transparent: true, opacity: 0.82})
+      new THREE.RingGeometry(0.42, 0.52, 96),
+      new THREE.MeshBasicMaterial({color: 0x7ce0ff, transparent: true, opacity: 0.72, side: THREE.DoubleSide})
     )
     base.rotation.x = -Math.PI / 2
-    base.receiveShadow = true
     group.add(base)
-
-    gltfLoader.load(doorModelUrl, (gltf) => {
-      doorRoot = gltf.scene
-      doorRoot.name = 'lowpoly-animated-door-portal-model'
-      doorRoot.traverse((child) => {
-        child.castShadow = true
-        child.receiveShadow = true
-      })
-      fitObjectToHeight(doorRoot, DOOR_REAL_WORLD_HEIGHT_METERS)
-      group.add(doorRoot)
-      doorMixer = new THREE.AnimationMixer(doorRoot)
-      doorActions = gltf.animations.map((clip) => doorMixer.clipAction(clip))
-      doorActions.forEach((action) => {
-        action.setLoop(THREE.LoopOnce, 1)
-        action.clampWhenFinished = true
-        action.enabled = true
-        action.time = 0
-        action.paused = true
-        action.play()
-      })
-      doorReady = true
-    })
-
-
-
-    const portalLight = new THREE.PointLight(0xffa640, 2.2, 4)
-    portalLight.position.set(0, 1.2, 0.45)
-    group.add(portalLight)
-    portal = group
+    const objectLight = new THREE.PointLight(0xffd76b, 1.5, 3)
+    objectLight.position.set(0, 1.1, 0.2)
+    group.add(objectLight)
+    placedObjectGroup = group
   }
 
   const initXrScene = ({scene, renderer}) => {
@@ -374,13 +334,6 @@ export const initScenePipelineModule = () => {
       dispatchTrackingStatus()
 
       const capturePortalPhoto = () => {
-        if (!isInsidePortal) {
-          window.dispatchEvent(new CustomEvent('portal-photo-captured', {
-            detail: {message: 'Enter the portal before taking a 360 photo.'},
-          }))
-          return
-        }
-
         window.requestAnimationFrame(() => {
           canvas.toBlob((blob) => {
             if (!blob) {
@@ -396,7 +349,7 @@ export const initScenePipelineModule = () => {
             window.dispatchEvent(new CustomEvent('portal-photo-captured', {
               detail: {
                 url,
-                filename: `portal-360-photo-${new Date().toISOString().replace(/[:.]/g, '-')}.png`,
+                filename: `ar-object-placement-${new Date().toISOString().replace(/[:.]/g, '-')}.png`,
               },
             }))
           }, 'image/png')
@@ -410,7 +363,7 @@ export const initScenePipelineModule = () => {
 
       canvas.addEventListener('touchmove', (event) => {
         event.preventDefault()
-        if (event.touches.length !== 1 || !portalRaised || !portal || isInsidePortal) return
+        if (event.touches.length !== 1 || !portalRaised || !placedObjectGroup) return
         activeTouchMode = 'drag'
         const touch = event.touches[0]
         const deltaX = touch.clientX - dragLastX
@@ -425,10 +378,9 @@ export const initScenePipelineModule = () => {
         dragForward.y = 0
         dragRight.normalize()
         dragForward.normalize()
-        portal.position.addScaledVector(dragRight, deltaX * PORTAL_DRAG_SENSITIVITY)
-        portal.position.addScaledVector(dragForward, -deltaY * PORTAL_DRAG_SENSITIVITY)
-        portal.position.y = 0
-        syncPortalWorld()
+        placedObjectGroup.position.addScaledVector(dragRight, deltaX * PORTAL_DRAG_SENSITIVITY)
+        placedObjectGroup.position.addScaledVector(dragForward, -deltaY * PORTAL_DRAG_SENSITIVITY)
+        placedObjectGroup.position.y = 0
       }, {passive: false})
 
       canvas.addEventListener('touchstart', (event) => {
@@ -442,19 +394,26 @@ export const initScenePipelineModule = () => {
       canvas.addEventListener('touchend', (event) => {
         if (event.touches.length === 0 && activeTouchMode === 'drag' && dragTotalMovement < MAX_TAP_MOVEMENT) {
           const changed = event.changedTouches?.[0]
-          if (!portalRaised && changed) setPlacementPointFromScreen(changed.clientX, changed.clientY)
+          if (changed) setPlacementPointFromScreen(changed.clientX, changed.clientY)
         }
         if (event.touches.length === 0) activeTouchMode = 'none'
       })
 
       window.addEventListener('portal-open-request', raisePortalAtSelectedPoint)
+      window.addEventListener('ar-object-select', (event) => {
+        if (event.detail?.object) {
+          selectedArObject = event.detail.object
+          if (portalRaised) loadSelectedArObject()
+          updatePlacementUi(portalRaised ? 'opened' : 'ready', `${selectedArObject.name || 'AR object'} selected for ground placement.`)
+        }
+      })
       window.addEventListener('portal-photo-capture-request', capturePortalPhoto)
       window.addEventListener('portal-recenter-request', () => {
         portalRaised = false
-        if (portal) portal.visible = false
+        if (placedObjectGroup) placedObjectGroup.visible = false
         if (marker) marker.visible = true
         setPlacementPointFromScreen()
-        updatePlacementUi('ready', 'Choose a new ground point, then tap Open Portal.')
+        updatePlacementUi('ready', 'Choose a new floor point, then tap Place Object.')
       })
 
       window.addEventListener('portal-editor-update', (event) => {
@@ -491,7 +450,7 @@ export const initScenePipelineModule = () => {
         markerPulse.scale.setScalar(1 + Math.sin(elapsed * 3.8) * 0.16)
         marker.rotation.y += delta * 0.8
       }
-      if (!portal) return
+      if (!placedObjectGroup) return
       if (!hasSmoothedCameraPosition) {
         smoothedCameraPosition.copy(camera.position)
         hasSmoothedCameraPosition = true
@@ -502,43 +461,13 @@ export const initScenePipelineModule = () => {
       }
 
       if (portalRaised) {
-        portal.userData.revealProgress += (1 - portal.userData.revealProgress) * 0.08
-        portal.position.y = THREE.MathUtils.lerp(-DOOR_REAL_WORLD_HEIGHT_METERS, 0, portal.userData.revealProgress)
-        const distanceToDoor = new THREE.Vector2(camera.position.x - selectedGroundPoint.x, camera.position.z - selectedGroundPoint.z).length()
-        
-        // Door logic - open when close, stay open (no auto-close when inside)
-        const openThreshold = DOOR_OPEN_DISTANCE_METERS
-        
-        if (!doorOpen && distanceToDoor < openThreshold) {
-          setDoorOpen(true)
-          playDoorSound(true) // Play open sound
-          
-          // Clear any existing timer
-          if (doorCloseTimer) clearTimeout(doorCloseTimer)
-          
-          // Set timer to close door after 5 minutes (only if not inside)
-          doorCloseTimer = setTimeout(() => {
-            if (!isInsidePortal) {
-              setDoorOpen(false)
-              playDoorSound(false)
-            }
-          }, 300000) // 5 minutes = 300,000ms
-        }
-        
-        // Keep door open when inside portal
-        if (doorOpen && isInsidePortal && doorCloseTimer) {
-          clearTimeout(doorCloseTimer)
-          doorCloseTimer = null
-        }
-        // Removed auto-close logic - door stays open until user exits portal
+        placedObjectGroup.userData.revealProgress += (1 - placedObjectGroup.userData.revealProgress) * 0.08
+        placedObjectGroup.position.y = THREE.MathUtils.lerp(-OBJECT_REVEAL_HEIGHT_METERS, 0, placedObjectGroup.userData.revealProgress)
       }
 
-      if (doorMixer) doorMixer.update(delta)
-      portal.worldToLocal(cameraPortalPosition.copy(smoothedCameraPosition))
-      const portalPlaneDistance = cameraPortalPosition.z
-      const portalRadialDistance = Math.hypot(cameraPortalPosition.x, cameraPortalPosition.y - 1.05)
-      const thresholdRadius = isInsidePortal ? PORTAL_EXIT_RADIUS : PORTAL_ENTRY_RADIUS
-      const shouldBeInsidePortal = portalRaised && (portalRadialDistance < thresholdRadius && portalPlaneDistance < -PORTAL_ENTRY_DEPTH)
+      if (objectMixer) objectMixer.update(delta)
+      placedObjectGroup.worldToLocal(cameraPortalPosition.copy(smoothedCameraPosition))
+      const shouldBeInsidePortal = false
 
       if (shouldBeInsidePortal !== isInsidePortal) {
         isInsidePortal = shouldBeInsidePortal
@@ -547,14 +476,8 @@ export const initScenePipelineModule = () => {
       }
 
       // Hide portal door when user is inside
-      portal.visible = portalRaised && !isInsidePortal
-      if (portalWorld) {
-        // Portal world (360 photosphere) should only be visible when user is inside
-        // This ensures proper separation between outside and inside
-        portalWorld.visible = isInsidePortal
-        portalWorld.position.copy(selectedGroundPoint)
-        portalWorld.quaternion.copy(portal.quaternion)
-      }
+      placedObjectGroup.visible = portalRaised
+
     },
   }
 }
