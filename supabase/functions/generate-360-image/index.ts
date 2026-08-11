@@ -29,7 +29,7 @@ type GenerateRequest = {
   era?: string | null;
   folder?: string;
   customPrompt?: string;
-  mode?: 'panorama' | 'image_to_3d_world' | 'poll_3d_world';
+  mode?: 'panorama' | 'image_to_3d_world' | 'poll_3d_world' | 'save_capture' | 'travel_photo';
   imageUrl?: string;
   locationId?: string | null;
   numGaussians?: number;
@@ -39,6 +39,9 @@ type GenerateRequest = {
   predictionId?: string;
   resultUrl?: string;
   maxWaitMs?: number;
+  imageData?: string;
+  captureType?: string;
+  profileImageUrl?: string;
 };
 
 function jsonResponse(body: Record<string, unknown>, status = 200) {
@@ -219,6 +222,18 @@ async function generateImage(prompt: string) {
 
     console.warn('CometAPI image generation failed; falling back to Snapgen nano-banana-pro:', cometError);
     return { imageData: await generateSnapgenImage(prompt), provider: 'snapgen' };
+  }
+}
+
+
+async function generateTravelPhoto(captureImageUrl: string, profileImageUrl: string) {
+  const prompt = `Using the first image as the travel destination/background reference and the second image as the traveler identity reference, create one photorealistic travel photography image. Keep the person's face and identity from the profile image, blend them naturally into the captured 360 tour scene, realistic lighting, camera perspective, high quality vacation photo. No text, no watermark.`;
+  try {
+    return { imageData: await generateCometImage(`${prompt}\nDestination image: ${captureImageUrl}\nTraveler profile image: ${profileImageUrl}`), provider: 'cometapi' };
+  } catch (cometError) {
+    if (!snapgenApiKey) throw cometError;
+    console.warn('CometAPI travel photo failed; falling back to Snapgen nano-banana-pro:', cometError);
+    return { imageData: await generateSnapgenImage(`${prompt}\nDestination image: ${captureImageUrl}\nTraveler profile image: ${profileImageUrl}`), provider: 'snapgen' };
   }
 }
 
@@ -560,7 +575,7 @@ Deno.serve(async (request) => {
       return jsonResponse({ success: false, error: 'userId is required' }, 400);
     }
 
-    if (!['image_to_3d_world', 'poll_3d_world'].includes(payload.mode || 'panorama') && !location && !customPrompt) {
+    if (!['image_to_3d_world', 'poll_3d_world', 'save_capture', 'travel_photo'].includes(payload.mode || 'panorama') && !location && !customPrompt) {
       return jsonResponse({ success: false, error: 'location or customPrompt is required' }, 400);
     }
 
@@ -576,6 +591,49 @@ Deno.serve(async (request) => {
     const { data: authData, error: authError } = await supabase.auth.getUser(token);
     if (authError || authData.user?.id !== userId) {
       return jsonResponse({ success: false, error: 'Unauthorized user' }, 401);
+    }
+
+    if (payload.mode === 'save_capture') {
+      if (!payload.imageData) return jsonResponse({ success: false, error: 'imageData is required' }, 400);
+      const publicId = `capture-${userId}-${Date.now()}`;
+      const cloudinaryResult = await uploadToCloudinary(payload.imageData, folder, publicId);
+      const { data: savedLocation, error: saveError } = await supabase
+        .from('user_locations')
+        .insert({
+          user_id: userId,
+          location_name: location || 'Captured Image',
+          image_url: cloudinaryResult.secure_url,
+          cloudinary_public_id: cloudinaryResult.public_id,
+          generated_at: new Date().toISOString(),
+          type: payload.captureType || 'normal_capture',
+          metadata: { generator: 'capture-camera-workflow' }
+        })
+        .select()
+        .single();
+      if (saveError) throw new Error(`Supabase save failed: ${saveError.message}`);
+      return jsonResponse({ success: true, imageUrl: cloudinaryResult.secure_url, savedLocation, timestamp: new Date().toISOString() });
+    }
+
+    if (payload.mode === 'travel_photo') {
+      if (!payload.imageData || !payload.profileImageUrl) return jsonResponse({ success: false, error: 'imageData and profileImageUrl are required' }, 400);
+      const captureUpload = await uploadToCloudinary(payload.imageData, folder, `travel-source-${userId}-${Date.now()}`);
+      const generated = await generateTravelPhoto(captureUpload.secure_url, payload.profileImageUrl);
+      const cloudinaryResult = await uploadToCloudinary(generated.imageData, folder, `travel-photo-${userId}-${Date.now()}`);
+      const { data: savedLocation, error: saveError } = await supabase
+        .from('user_locations')
+        .insert({
+          user_id: userId,
+          location_name: location || 'AI Travel Photography',
+          image_url: cloudinaryResult.secure_url,
+          cloudinary_public_id: cloudinaryResult.public_id,
+          generated_at: new Date().toISOString(),
+          type: 'selfie_travel_photo',
+          metadata: { generator: 'nano-banana-pro', source_capture_url: captureUpload.secure_url, profile_image_url: payload.profileImageUrl, image_provider: generated.provider }
+        })
+        .select()
+        .single();
+      if (saveError) throw new Error(`Supabase save failed: ${saveError.message}`);
+      return jsonResponse({ success: true, imageUrl: cloudinaryResult.secure_url, savedLocation, timestamp: new Date().toISOString() });
     }
 
     if (payload.mode === 'image_to_3d_world' || payload.mode === 'poll_3d_world') {

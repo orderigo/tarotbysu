@@ -3,7 +3,7 @@
  * Handles user profile with My Locations feature
  */
 
-import { getMyLocations, deleteLocation } from '../services/360ImageService.js';
+import { getMyLocations, deleteLocation, saveCapturedImage } from '../services/360ImageService.js';
 import { supabase } from '../lib/supabaseClient.js';
 
 /**
@@ -27,6 +27,24 @@ export function createProfileModal(options = {}) {
   let modal = null;
   let currentTab = 'profile';
   let locationsList = null;
+  let profileImageUrl = '';
+
+  function readLocalProfile() {
+    try { return JSON.parse(window.localStorage?.getItem('portal-profile') || '{}'); } catch (_error) { return {}; }
+  }
+
+  function writeLocalProfile(nextProfile) {
+    window.localStorage?.setItem('portal-profile', JSON.stringify({ ...readLocalProfile(), ...nextProfile }));
+  }
+
+  function fileToDataUrl(file) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result);
+      reader.onerror = reject;
+      reader.readAsDataURL(file);
+    });
+  }
 
   /**
    * Load and display user's saved 360 locations
@@ -44,8 +62,8 @@ export function createProfileModal(options = {}) {
       if (locations.length === 0) {
         locationsList.innerHTML = `
           <div class="profile-empty-state">
-            <p>No saved 360 locations yet.</p>
-            <p>Generate your first panoramic image to see it here!</p>
+            <p>No saved images or 3D captures yet.</p>
+            <p>Use Capture Camera workflows to save images and TripoSplat reconstructions here.</p>
           </div>
         `;
         return;
@@ -68,7 +86,8 @@ export function createProfileModal(options = {}) {
               </div>
               <div class="profile-location-info">
                 <h4>${loc.location_name}</h4>
-                <p class="profile-location-era">${loc.era || 'No era specified'}</p>
+                <p class="profile-location-era">${loc.type || loc.era || 'Saved capture'}</p>
+                ${loc.metadata?.tripo_splat_world?.worldUrl ? `<a class="profile-model-link" href="${loc.metadata.tripo_splat_world.worldUrl}" target="_blank" rel="noopener noreferrer" download>Download / View PLY model</a>` : ''}
                 <p class="profile-location-date">${new Date(loc.generated_at || loc.created_at || Date.now()).toLocaleDateString()}</p>
               </div>
             </div>
@@ -178,7 +197,7 @@ export function createProfileModal(options = {}) {
           <h2 id="profile-modal-title">Profile</h2>
           <div class="profile-tabs">
             <button class="profile-tab active" data-tab="profile">Profile</button>
-            <button class="profile-tab" data-tab="locations">My Locations</button>
+            <button class="profile-tab" data-tab="locations">My Captures</button>
             <button class="profile-tab" data-tab="settings">Settings</button>
           </div>
         </div>
@@ -188,6 +207,11 @@ export function createProfileModal(options = {}) {
           <div class="profile-tab-content active" data-tab-content="profile">
             <div class="profile-section">
               <h3>User Information</h3>
+              <div class="profile-avatar" data-profile-avatar></div>
+              <label class="profile-upload">Upload human Profile image
+                <input type="file" accept="image/*" data-profile-image-upload>
+              </label>
+              <p class="profile-hint" data-profile-upload-status>Use a clear human portrait for Selfie Mode travel photography.</p>
               <div class="profile-info" data-profile-info>
                 <p>Loading profile...</p>
               </div>
@@ -197,8 +221,8 @@ export function createProfileModal(options = {}) {
           <!-- My Locations Tab -->
           <div class="profile-tab-content" data-tab-content="locations">
             <div class="profile-section">
-              <h3>My 360 Locations</h3>
-              <p class="profile-hint">All your generated 360 panoramic images</p>
+              <h3>My Captures & 3D Models</h3>
+              <p class="profile-hint">Saved normal captures, AI travel photos, 360 panoramas, and TripoSplat model metadata.</p>
               <div class="profile-locations" data-profile-locations>
                 <p>Loading locations...</p>
               </div>
@@ -237,6 +261,14 @@ export function createProfileModal(options = {}) {
     // Get elements
     locationsList = modal.querySelector('[data-profile-locations]');
     const profileInfo = modal.querySelector('[data-profile-info]');
+    const profileAvatar = modal.querySelector('[data-profile-avatar]');
+    const uploadStatus = modal.querySelector('[data-profile-upload-status]');
+    const uploadInput = modal.querySelector('[data-profile-image-upload]');
+    const renderAvatar = () => {
+      profileImageUrl = readLocalProfile().profileImageUrl || '';
+      profileAvatar.innerHTML = profileImageUrl ? `<img src="${profileImageUrl}" alt="Profile portrait">` : '<span>No profile image uploaded</span>';
+    };
+    renderAvatar();
 
     // Add event listeners
     modal.querySelectorAll('[data-close-modal]').forEach(el => {
@@ -253,6 +285,24 @@ export function createProfileModal(options = {}) {
       }
       closeModal();
       onClose();
+    });
+
+    uploadInput.addEventListener('change', async () => {
+      const file = uploadInput.files?.[0];
+      const resolvedUserId = getUserId();
+      if (!file) return;
+      if (!file.type.startsWith('image/')) { uploadStatus.textContent = 'Please choose an image file.'; return; }
+      if (!resolvedUserId) { uploadStatus.textContent = 'Please log in before uploading a Profile image.'; return; }
+      uploadStatus.textContent = 'Uploading Profile image...';
+      const imageData = await fileToDataUrl(file);
+      const result = await saveCapturedImage(imageData, resolvedUserId, { folder: 'profile-images', name: 'Profile Human Portrait', captureType: 'profile_image' });
+      if (result.success) {
+        writeLocalProfile({ profileImageUrl: result.imageUrl });
+        renderAvatar();
+        uploadStatus.textContent = 'Profile image uploaded. Selfie Mode can use it now.';
+      } else {
+        uploadStatus.textContent = result.error || 'Profile image upload failed.';
+      }
     });
 
     modal.querySelector('[data-generate-new]').addEventListener('click', () => {
@@ -435,6 +485,32 @@ export function addProfileStyles() {
       margin: 0 0 1rem;
     }
 
+    .profile-avatar {
+      display: grid;
+      place-items: center;
+      min-height: 160px;
+      margin-bottom: 1rem;
+      border: 1px dashed rgba(143, 255, 196, 0.35);
+      border-radius: 16px;
+      background: #101936;
+      color: #a0a0a0;
+      overflow: hidden;
+    }
+
+    .profile-avatar img {
+      width: 100%;
+      max-height: 280px;
+      object-fit: contain;
+    }
+
+    .profile-upload {
+      display: grid;
+      gap: 0.5rem;
+      margin-bottom: 0.75rem;
+      color: #d9e6ff;
+      font-weight: 700;
+    }
+
     .profile-info {
       background: #16213e;
       border-radius: 8px;
@@ -560,6 +636,14 @@ export function addProfileStyles() {
       margin: 0 0 0.25rem;
       font-size: 0.85rem;
       color: #ffd166;
+    }
+
+    .profile-model-link {
+      display: inline-block;
+      margin: 0.35rem 0;
+      color: #8fffc4;
+      font-size: 0.8rem;
+      font-weight: 800;
     }
 
     .profile-location-date {

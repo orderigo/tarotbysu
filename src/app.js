@@ -9,6 +9,7 @@ import defaultObjectUrl from './assets/pagoda.glb?url'
 import { setup360Generator } from './integrations/setup360Generator.js'
 import { getLayeredPanoramaFromResult } from './utils/layeredPanorama.js'
 import { PLYLoader } from 'three/addons/loaders/PLYLoader.js'
+import { saveCapturedImage, generateTravelPhotoFromImages, generate3DModelFromImage } from './services/360ImageService.js'
 
 window.THREE = THREE
 
@@ -437,6 +438,8 @@ const start360TourMode = () => {
   const canvas = overlay.querySelector('canvas')
   const status = overlay.querySelector('.tour360__status')
   const download = overlay.querySelector('.tour360__download')
+  let lastCapturedImageData = null
+  let lastCapturedObjectUrl = null
   const hud = overlay.querySelector('.tour360__hud')
   const tourToggle = overlay.querySelector('.tour360__toggle')
   const menuToggle = overlay.querySelector('.tour360__menu-toggle')
@@ -730,21 +733,109 @@ const start360TourMode = () => {
       console.warn('Unable to enable device orientation controls:', error)
     }
   })
-  overlay.querySelector('[data-capture]').addEventListener('click', () => {
-    renderer.render(scene, camera)
-    const previousUrl = window.__tour360PhotoObjectUrl
-    if (previousUrl) URL.revokeObjectURL(previousUrl)
-    canvas.toBlob((blob) => {
-      if (!blob) { status.textContent = 'Capture failed. Please try again.'; return }
-      const url = URL.createObjectURL(blob)
-      window.__tour360PhotoObjectUrl = url
-      download.href = url
-      download.download = `360-tour-capture-${new Date().toISOString().replace(/[:.]/g, '-')}.png`
-      download.hidden = false
-      status.textContent = 'Photo captured. Auto download started for your 360 tour capture.'
-      download.click()
-    }, 'image/png')
+  const blobToDataUrl = (blob) => new Promise((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => resolve(reader.result)
+    reader.onerror = reject
+    reader.readAsDataURL(blob)
   })
+
+  const getProfileImageUrl = () => {
+    try {
+      const profile = JSON.parse(window.localStorage?.getItem('portal-profile') || '{}')
+      return profile.profileImageUrl || ''
+    } catch (_error) { return '' }
+  }
+
+  const saveModelDownload = (world) => {
+    if (!world?.worldUrl) return
+    const link = document.createElement('a')
+    link.href = world.worldUrl
+    link.target = '_blank'
+    link.rel = 'noopener noreferrer'
+    link.download = `tripo-splat-${Date.now()}.ply`
+    link.textContent = 'Download 3D model'
+    link.className = 'tour360__download'
+    overlay.querySelector('.tour360__content')?.appendChild(link)
+  }
+
+  const openCapturedImageViewer = ({ mode, imageUrl, imageData, blob }) => {
+    const viewer = document.createElement('div')
+    viewer.className = 'capture-workflow'
+    const isReconstruction = mode === '3d'
+    const isSelfie = mode === 'selfie'
+    viewer.innerHTML = `
+      <div class="capture-workflow__card" role="dialog" aria-modal="true" aria-label="Captured Image Viewer">
+        <button class="capture-workflow__close" type="button" data-close>&times;</button>
+        <p class="capture-workflow__eyebrow">Captured Image Viewer</p>
+        <h2>${isReconstruction ? '3D Reconstruction Mode' : isSelfie ? 'Selfie Mode' : 'Normal Mode'}</h2>
+        <img class="capture-workflow__preview" src="${imageUrl}" alt="Captured tour frame">
+        <p class="capture-workflow__status" data-status>${isReconstruction ? 'Ready to generate a TripoSplat model from this capture.' : isSelfie ? 'Ready to blend this capture with your Profile image using nano-banana-pro.' : 'Ready to save or download this captured image.'}</p>
+        <div class="capture-workflow__actions">
+          ${isReconstruction ? '<button type="button" data-start-3d>Start 3D Reconstruction</button>' : ''}
+          ${isSelfie ? '<button type="button" data-start-selfie>Generate Travel Photography</button>' : ''}
+          <a href="${imageUrl}" download="360-tour-capture.png">Download Capture</a>
+          <button type="button" data-save-normal>Save to Profile</button>
+        </div>
+      </div>`
+    document.body.appendChild(viewer)
+    const modalStatus = viewer.querySelector('[data-status]')
+    viewer.querySelector('[data-close]').addEventListener('click', () => viewer.remove())
+    viewer.querySelector('[data-save-normal]').addEventListener('click', async () => {
+      const userId = authModal.getSession()?.user?.id
+      if (!userId) { modalStatus.textContent = 'Please log in before saving to Profile.'; return }
+      modalStatus.textContent = 'Saving captured image to Profile...'
+      const result = await saveCapturedImage(imageData, userId, { captureType: isReconstruction ? 'reconstruction_capture' : 'normal_capture' })
+      modalStatus.textContent = result.success ? 'Saved to Profile.' : (result.error || 'Save failed.')
+    })
+    viewer.querySelector('[data-start-selfie]')?.addEventListener('click', async () => {
+      const userId = authModal.getSession()?.user?.id
+      const profileImageUrl = getProfileImageUrl()
+      if (!userId) { modalStatus.textContent = 'Please log in first.'; return }
+      if (!profileImageUrl) { modalStatus.textContent = 'Upload a human Profile image in Profile first.'; return }
+      modalStatus.textContent = 'Generating travel photography with nano-banana-pro...'
+      const result = await generateTravelPhotoFromImages(imageData, profileImageUrl, userId)
+      if (result.success) { download.href = result.imageUrl; download.download = 'ai-travel-photo.png'; download.hidden = false; modalStatus.textContent = 'Travel photo saved to Profile and ready to download.' }
+      else modalStatus.textContent = result.error || 'Travel photo generation failed.'
+    })
+    viewer.querySelector('[data-start-3d]')?.addEventListener('click', async () => {
+      const userId = authModal.getSession()?.user?.id
+      if (!userId) { modalStatus.textContent = 'Please log in first.'; return }
+      modalStatus.textContent = 'Saving source capture...'
+      const saved = await saveCapturedImage(imageData, userId, { captureType: 'reconstruction_capture' })
+      if (!saved.success) { modalStatus.textContent = saved.error || 'Source save failed.'; return }
+      modalStatus.textContent = 'Generating TripoSplat PLY 3D model...'
+      const world = await generate3DModelFromImage(saved.imageUrl, userId, { locationId: saved.savedLocation?.id })
+      if (world.success) { loadTripoSplatWorld(world); saveModelDownload(world); modalStatus.textContent = '3D model saved to Profile metadata and loaded in PLY viewer.' }
+      else modalStatus.textContent = world.error || '3D reconstruction failed.'
+    })
+  }
+
+  const openCaptureModeChooser = () => {
+    renderer.render(scene, camera)
+    canvas.toBlob(async (blob) => {
+      if (!blob) { status.textContent = 'Capture failed. Please try again.'; return }
+      if (lastCapturedObjectUrl) URL.revokeObjectURL(lastCapturedObjectUrl)
+      lastCapturedObjectUrl = URL.createObjectURL(blob)
+      lastCapturedImageData = await blobToDataUrl(blob)
+      const chooser = document.createElement('div')
+      chooser.className = 'capture-mode-chooser'
+      chooser.innerHTML = `
+        <div class="capture-mode-chooser__card" role="dialog" aria-modal="true" aria-label="Choose capture workflow">
+          <button type="button" data-close>&times;</button><h2>Choose Capture Mode</h2>
+          <button type="button" data-mode="selfie">Selfie Mode</button>
+          <button type="button" data-mode="normal">Normal Mode</button>
+          <button type="button" data-mode="3d">3D Reconstruction Mode</button>
+        </div>`
+      document.body.appendChild(chooser)
+      chooser.querySelector('[data-close]').addEventListener('click', () => chooser.remove())
+      chooser.querySelectorAll('[data-mode]').forEach((button) => button.addEventListener('click', () => {
+        chooser.remove(); openCapturedImageViewer({ mode: button.dataset.mode, imageUrl: lastCapturedObjectUrl, imageData: lastCapturedImageData, blob })
+      }))
+    }, 'image/png')
+  }
+
+  overlay.querySelector('[data-capture]').addEventListener('click', openCaptureModeChooser)
   overlay.querySelector('[data-ar]').addEventListener('click', () => {
     cancelAnimationFrame(frameId)
     window.removeEventListener('resize', resize)

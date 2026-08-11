@@ -2015,3 +2015,85 @@ body {
     display: none;
   }
 }
+
+.capture-mode-chooser,
+.capture-workflow {
+  position: fixed;
+  inset: 0;
+  z-index: 12000;
+  display: grid;
+  place-items: center;
+  padding: 18px;
+  background: rgba(2, 6, 23, 0.76);
+  backdrop-filter: blur(12px);
+}
+
+.capture-mode-chooser__card,
+.capture-workflow__card {
+  width: min(560px, 100%);
+  max-height: 90dvh;
+  overflow: auto;
+  padding: clamp(18px, 4vw, 28px);
+  border: 1px solid rgba(143, 255, 196, 0.3);
+  border-radius: 24px;
+  color: #f8fbff;
+  background: linear-gradient(135deg, rgba(7, 15, 34, 0.96), rgba(15, 23, 42, 0.9));
+  box-shadow: 0 30px 90px rgba(0, 0, 0, 0.48);
+}
+
+.capture-mode-chooser__card {
+  display: grid;
+  gap: 12px;
+}
+
+.capture-mode-chooser__card > button,
+.capture-workflow__actions > button,
+.capture-workflow__actions > a {
+  border: 0;
+  border-radius: 999px;
+  padding: 0.85rem 1.15rem;
+  color: #02111f;
+  background: linear-gradient(135deg, #8fffc4, #7ce0ff);
+  font-weight: 900;
+  text-align: center;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.capture-mode-chooser__card > [data-close],
+.capture-workflow__close {
+  justify-self: end;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  color: #eafdff;
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.capture-workflow__eyebrow {
+  margin: 0 0 0.35rem;
+  color: #8fffc4;
+  font-weight: 950;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.capture-workflow__preview {
+  display: block;
+  width: 100%;
+  max-height: 360px;
+  object-fit: contain;
+  border-radius: 16px;
+  background: #000;
+}
+
+.capture-workflow__status {
+  color: #d9e6ff;
+  line-height: 1.5;
+}
+
+.capture-workflow__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
