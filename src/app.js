@@ -73,8 +73,9 @@ const createAuthModal = ({onAuthChange} = {}) => {
       <div class="auth-modal__backdrop" data-auth-close></div>
       <section class="auth-modal__card" role="dialog" aria-modal="true" aria-labelledby="auth-modal-title">
         <button class="auth-modal__close" type="button" aria-label="Close" data-auth-close>&times;</button>
-        <p class="auth-modal__eyebrow">Supabase Account</p>
-        <h2 id="auth-modal-title">${mode === 'profile' ? 'Profile' : 'Account Sign in / Sign up'}</h2>
+        <p class="auth-modal__eyebrow">Portal Account</p>
+        <h2 id="auth-modal-title">${mode === 'profile' ? 'Profile' : 'Welcome back'}</h2>
+        <p class="auth-modal__lead">${mode === 'profile' ? 'Your Portal World account details.' : 'Sign in to save generated 360 locations and reuse them from Profile.'}</p>
         <p class="auth-modal__status" aria-live="polite">${getSupabaseMessage()}</p>
         ${mode === 'profile' ? renderProfileDetails() : `
           <div class="auth-modal__tabs" role="tablist">
@@ -82,11 +83,11 @@ const createAuthModal = ({onAuthChange} = {}) => {
             <button type="button" data-auth-mode="signup" class="${mode === 'signup' ? 'is-active' : ''}">Sign up</button>
           </div>
           <form class="auth-modal__form">
-            <label>Email<input name="email" type="email" autocomplete="email" required></label>
-            <label>Password<input name="password" type="password" autocomplete="current-password" minlength="6" required></label>
-            <button class="auth-modal__submit" type="submit">${mode === 'signup' ? 'Create account' : 'Login'}</button>
+            <label>Email<input name="email" type="email" inputmode="email" autocomplete="email" placeholder="you@example.com" required></label>
+            <label>Password<input name="password" type="password" autocomplete="current-password" minlength="6" placeholder="At least 6 characters" required></label>
+            <button class="auth-modal__submit" type="submit">${mode === 'signup' ? 'Create account' : 'Sign in'}</button>
           </form>
-          <p class="auth-modal__hint">Login နှင့် Sign up နှစ်မျိုးလုံး Supabase Auth email/password ကို အသုံးပြုထားပါတယ်။</p>
+          <p class="auth-modal__hint" data-auth-hint>${mode === 'signup' ? 'Account အသစ်ဖွင့်ပြီး Generated Locations တွေကို သိမ်းထားနိုင်ပါတယ်။' : 'Login ဝင်ပြီး Generate ထားတဲ့ 360 locations တွေကို Profile မှာ ပြန်သုံးနိုင်ပါတယ်။'}</p>
         `}
       </section>`
     document.body.appendChild(modal)
@@ -96,21 +97,31 @@ const createAuthModal = ({onAuthChange} = {}) => {
     modal.querySelectorAll('[data-auth-mode]').forEach((button) => button.addEventListener('click', () => {
       authMode = button.dataset.authMode
       modal.querySelectorAll('[data-auth-mode]').forEach((item) => item.classList.toggle('is-active', item === button))
-      modal.querySelector('.auth-modal__submit').textContent = authMode === 'signup' ? 'Create account' : 'Login'
+      modal.querySelector('.auth-modal__submit').textContent = authMode === 'signup' ? 'Create account' : 'Sign in'
+      modal.querySelector('[name="password"]').autocomplete = authMode === 'signup' ? 'new-password' : 'current-password'
+      modal.querySelector('[data-auth-hint]').textContent = authMode === 'signup' ? 'Account အသစ်ဖွင့်ပြီး Generated Locations တွေကို သိမ်းထားနိုင်ပါတယ်။' : 'Login ဝင်ပြီး Generate ထားတဲ့ 360 locations တွေကို Profile မှာ ပြန်သုံးနိုင်ပါတယ်။'
     }))
     modal.querySelector('.auth-modal__form')?.addEventListener('submit', async (event) => {
       event.preventDefault()
       if (!supabase) { status.textContent = getSupabaseMessage(); return }
-      const form = new FormData(event.currentTarget)
+      const formEl = event.currentTarget
+      const submit = formEl.querySelector('.auth-modal__submit')
+      const form = new FormData(formEl)
+      submit.disabled = true
       status.textContent = authMode === 'signup' ? 'Creating account...' : 'Signing in...'
-      const credentials = {email: form.get('email'), password: form.get('password')}
+      const credentials = {email: String(form.get('email') || '').trim(), password: form.get('password')}
       const {data, error} = authMode === 'signup'
         ? await supabase.auth.signUp(credentials)
         : await supabase.auth.signInWithPassword(credentials)
-      if (error) { status.textContent = error.message; return }
+      if (error) {
+        status.textContent = error.message
+        submit.disabled = false
+        return
+      }
       currentSession = data.session
       await fetchProfile(data.session)
       status.textContent = authMode === 'signup' && !data.session ? 'Account created. Check your email to confirm signup.' : 'Logged in successfully.'
+      submit.disabled = false
     })
     modal.querySelector('[data-auth-signout]')?.addEventListener('click', async () => {
       if (supabase) await supabase.auth.signOut()
@@ -407,7 +418,6 @@ const start360TourMode = () => {
       </div>
       <div class="tour360__content">
       <div class="tour360__actions">
-        <button type="button" data-generate-360>Generate 360 Image</button>
         <button type="button" data-tour-guide>Tour Guide</button>
         <button type="button" data-tour-next>Next Guide</button>
         <button type="button" data-gyro>Enable Gyro</button>

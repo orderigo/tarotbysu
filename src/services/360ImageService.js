@@ -102,19 +102,38 @@ export async function getMyLocations(userId, options = {}) {
 
   try {
     const client = requireSupabaseClient();
-    const { data, error } = await client
+    const from = page * limit;
+    const to = (page + 1) * limit - 1;
+    const selectLocations = () => client
       .from('user_locations')
       .select('*')
-      .eq('user_id', userId)
+      .eq('user_id', userId);
+
+    let { data, error } = await selectLocations()
       .eq('type', '360_panorama')
       .order('generated_at', { ascending: false })
-      .range(page * limit, (page + 1) * limit - 1);
+      .range(from, to);
 
     if (error) {
       throw error;
     }
 
-    return data || [];
+    // Older saved rows may have a missing or different `type` value. Fall back
+    // to all rows for the current user so Profile never appears empty after a
+    // successful generation.
+    if (!data?.length) {
+      const fallback = await selectLocations()
+        .order('generated_at', { ascending: false })
+        .range(from, to);
+
+      if (fallback.error) {
+        throw fallback.error;
+      }
+
+      data = fallback.data;
+    }
+
+    return (data || []).filter((location) => location.image_url);
   } catch (error) {
     console.error('Error fetching My Locations:', error);
     return [];
