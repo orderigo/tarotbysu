@@ -20,6 +20,8 @@ const cloudinaryCloudName = Deno.env.get('CLOUDINARY_CLOUD_NAME');
 const cloudinaryUploadPreset = Deno.env.get('CLOUDINARY_UPLOAD_PRESET');
 const supabaseUrl = Deno.env.get('SUPABASE_URL');
 const supabaseServiceRoleKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY');
+const wavespeedApiKey = Deno.env.get('WAVESPEED_API_KEY');
+const tripoSplatEndpoint = Deno.env.get('TRIPOSPLAT_ENDPOINT') || 'https://api.wavespeed.ai/api/v3/tripo3d/triposplat/image-to-3d';
 
 type GenerateRequest = {
   location?: string;
@@ -27,6 +29,13 @@ type GenerateRequest = {
   era?: string | null;
   folder?: string;
   customPrompt?: string;
+  mode?: 'panorama' | 'image_to_3d_world';
+  imageUrl?: string;
+  locationId?: string | null;
+  numGaussians?: number;
+  numInferenceSteps?: number;
+  guidanceScale?: number;
+  outputFormat?: 'ply' | 'splat';
 };
 
 function jsonResponse(body: Record<string, unknown>, status = 200) {
@@ -324,6 +333,89 @@ ${era ? `Time Period: ${era}` : ''}
 Please provide only the prompt text without any additional explanations.`;
 }
 
+
+function clampNumber(value: unknown, min: number, max: number, fallback: number) {
+  const numberValue = typeof value === 'number' ? value : Number(value);
+  if (!Number.isFinite(numberValue)) return fallback;
+  return Math.min(max, Math.max(min, numberValue));
+}
+
+function getPredictionResultUrl(submitResult: { id?: string; urls?: { get?: string } }) {
+  if (submitResult.urls?.get) return submitResult.urls.get;
+  if (!submitResult.id) throw new Error('WaveSpeed did not return a prediction id');
+  return `https://api.wavespeed.ai/api/v3/predictions/${submitResult.id}/result`;
+}
+
+async function generateTripoSplatWorld(payload: GenerateRequest) {
+  assertEnv('WAVESPEED_API_KEY', wavespeedApiKey);
+
+  if (!payload.imageUrl) {
+    throw new Error('imageUrl is required for TripoSplat 3D world generation');
+  }
+
+  const submitResponse = await fetch(tripoSplatEndpoint, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${wavespeedApiKey}`,
+      'Content-Type': 'application/json'
+    },
+    body: JSON.stringify({
+      image: payload.imageUrl,
+      num_gaussians: clampNumber(payload.numGaussians, 32768, 262144, 262144),
+      num_inference_steps: clampNumber(payload.numInferenceSteps, 1, 50, 20),
+      guidance_scale: clampNumber(payload.guidanceScale, 0, 10, 3),
+      output_format: payload.outputFormat || 'ply'
+    })
+  });
+
+  const submitResult = await submitResponse.json().catch(() => null);
+  if (!submitResponse.ok) {
+    throw new Error(`WaveSpeed TripoSplat submission failed (${submitResponse.status}): ${submitResult?.error || submitResult?.message || submitResponse.statusText}`);
+  }
+
+  const resultUrl = getPredictionResultUrl(submitResult || {});
+  const startedAt = Date.now();
+  let latestResult = submitResult;
+
+  while (Date.now() - startedAt < 1000 * 60 * 8) {
+    await new Promise((resolve) => setTimeout(resolve, 2500));
+    const pollResponse = await fetch(resultUrl, {
+      method: 'GET',
+      headers: { Authorization: `Bearer ${wavespeedApiKey}` }
+    });
+    latestResult = await pollResponse.json().catch(() => null);
+
+    if (!pollResponse.ok) {
+      throw new Error(`WaveSpeed TripoSplat polling failed (${pollResponse.status}): ${latestResult?.error || latestResult?.message || pollResponse.statusText}`);
+    }
+
+    const status = latestResult?.status;
+    if (status === 'completed' || status === 'succeeded') {
+      const outputs = Array.isArray(latestResult.outputs) ? latestResult.outputs : [];
+      const stringOutput = outputs.find((item: unknown) => typeof item === 'string') as string | undefined;
+      const objectOutput = outputs.find((item: unknown) => typeof item === 'object' && item !== null && ('url' in item || 'file' in item)) as { url?: string; file?: string } | undefined;
+      const worldUrl = stringOutput || objectOutput?.url || objectOutput?.file;
+
+      if (!worldUrl) throw new Error('WaveSpeed completed without a 3D world output URL');
+
+      return {
+        predictionId: latestResult.id || submitResult?.id,
+        status,
+        worldUrl,
+        outputs,
+        resultUrl,
+        model: latestResult.model || 'tripo3d/triposplat/image-to-3d'
+      };
+    }
+
+    if (status === 'failed' || status === 'cancelled') {
+      throw new Error(`WaveSpeed TripoSplat generation ${status}: ${latestResult?.error || latestResult?.message || 'unknown error'}`);
+    }
+  }
+
+  throw new Error('WaveSpeed TripoSplat generation timed out after 8 minutes');
+}
+
 async function uploadToCloudinary(imageData: string, folder: string, publicId: string) {
   assertEnv('CLOUDINARY_CLOUD_NAME', cloudinaryCloudName);
   assertEnv('CLOUDINARY_UPLOAD_PRESET', cloudinaryUploadPreset);
@@ -373,7 +465,7 @@ Deno.serve(async (request) => {
       return jsonResponse({ success: false, error: 'userId is required' }, 400);
     }
 
-    if (!location && !customPrompt) {
+    if (payload.mode !== 'image_to_3d_world' && !location && !customPrompt) {
       return jsonResponse({ success: false, error: 'location or customPrompt is required' }, 400);
     }
 
@@ -389,6 +481,49 @@ Deno.serve(async (request) => {
     const { data: authData, error: authError } = await supabase.auth.getUser(token);
     if (authError || authData.user?.id !== userId) {
       return jsonResponse({ success: false, error: 'Unauthorized user' }, 401);
+    }
+
+    if (payload.mode === 'image_to_3d_world') {
+      const world = await generateTripoSplatWorld(payload);
+
+      if (payload.locationId) {
+        const { data: existingLocation, error: fetchLocationError } = await supabase
+          .from('user_locations')
+          .select('metadata')
+          .eq('id', payload.locationId)
+          .eq('user_id', userId)
+          .maybeSingle();
+
+        if (fetchLocationError) console.warn('Unable to read existing location metadata before TripoSplat update:', fetchLocationError);
+
+        const existingMetadata = typeof existingLocation?.metadata === 'object' && existingLocation.metadata !== null
+          ? existingLocation.metadata
+          : {};
+        const { error: updateError } = await supabase
+          .from('user_locations')
+          .update({
+            metadata: {
+              ...existingMetadata,
+              tripo_splat_world: {
+                ...world,
+                source_image_url: payload.imageUrl,
+                output_format: payload.outputFormat || 'ply',
+                generated_at: new Date().toISOString()
+              }
+            }
+          })
+          .eq('id', payload.locationId)
+          .eq('user_id', userId);
+
+        if (updateError) console.warn('Unable to attach TripoSplat metadata to saved location:', updateError);
+      }
+
+      return jsonResponse({
+        success: true,
+        ...world,
+        sourceImageUrl: payload.imageUrl,
+        timestamp: new Date().toISOString()
+      });
     }
 
     const prompt = customPrompt || await generateText(createPromptRequest(location!, payload.era));

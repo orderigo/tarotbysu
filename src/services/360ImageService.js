@@ -211,6 +211,31 @@ Mood: Nostalgic, authentic, culturally rich`;
 }
 
 /**
+ * Generate an explorable TripoSplat 3D world from a 360 panorama image.
+ * @param {string} imageUrl - Public 360 panorama image URL
+ * @param {string} userId - Current user ID
+ * @param {Object} options - TripoSplat generation options
+ * @returns {Promise<Object>} Result with 3D world URL and metadata
+ */
+export async function generate360WorldFromImage(imageUrl, userId, options = {}) {
+  try {
+    return await invokeGenerate360Function({
+      mode: 'image_to_3d_world',
+      imageUrl,
+      userId,
+      locationId: options.locationId || null,
+      numGaussians: options.numGaussians || 262144,
+      numInferenceSteps: options.numInferenceSteps || 20,
+      guidanceScale: options.guidanceScale || 3,
+      outputFormat: options.outputFormat || 'ply'
+    });
+  } catch (error) {
+    console.error('Error in generate360WorldFromImage:', error);
+    return { success: false, error: error.message };
+  }
+}
+
+/**
  * Generate 360 image with custom prompt through the Edge Function
  * @param {string} customPrompt - Custom prompt for generation
  * @param {string} userId - User ID
@@ -237,5 +262,6 @@ export default {
   getMyLocations,
   deleteLocation,
   createHistoricalPrompt,
-  generate360WithCustomPrompt
+  generate360WithCustomPrompt,
+  generate360WorldFromImage
 };
