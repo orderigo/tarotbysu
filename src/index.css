@@ -2105,6 +2105,12 @@ body {
   border: 1px solid rgba(143, 255, 196, 0.24);
   border-radius: 16px;
   background: radial-gradient(circle at 50% 35%, rgba(124, 224, 255, 0.14), rgba(2, 6, 23, 0.96) 72%);
+  cursor: grab;
+  touch-action: none;
+}
+
+.capture-workflow__ply-canvas:active {
+  cursor: grabbing;
 }
 
 .capture-workflow__model-link {
