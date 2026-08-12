@@ -105,11 +105,19 @@ async function getAccessToken() {
   return cachedToken.accessToken;
 }
 
-function getVertexWebSocketUrl(location: string) {
+function getVertexWebSocketUrl(location: string, accessToken: string) {
   const apiHost = location && location !== 'global'
     ? `${location}-aiplatform.googleapis.com`
     : 'aiplatform.googleapis.com';
-  return `wss://${apiHost}/ws/google.cloud.aiplatform.v1.LlmBidiService/BidiGenerateContent`;
+  const vertexUrl = new URL(`wss://${apiHost}/ws/google.cloud.aiplatform.v1.LlmBidiService/BidiGenerateContent`);
+  // Supabase Edge Runtime has historically rejected the non-standard
+  // WebSocket constructor headers option during the HTTP upgrade path, which
+  // surfaces to the browser as an empty 502. Google accepts OAuth bearer tokens
+  // in the access_token query parameter for WebSocket handshakes, so keep the
+  // outbound connection standards-compatible and avoid crashing the function
+  // before the browser receives a 101 Switching Protocols response.
+  vertexUrl.searchParams.set('access_token', accessToken);
+  return vertexUrl.toString();
 }
 
 function closeBoth(browserSocket: WebSocket, vertexSocket?: WebSocket, code = 1000, reason = 'closed') {
@@ -122,15 +130,8 @@ async function bridgeToVertex(browserSocket: WebSocket, url: URL) {
   const model = url.searchParams.get('model') || DEFAULT_MODEL;
   const project = url.searchParams.get('project') || Deno.env.get('GOOGLE_CLOUD_PROJECT') || '';
   const accessToken = await getAccessToken();
-  const vertexUrl = getVertexWebSocketUrl(location);
-
-  // Deno Deploy/Supabase Edge uses Deno's WebSocket implementation, which accepts
-  // this non-browser options bag for outbound connection headers.
-  // deno-lint-ignore ban-ts-comment
-  // @ts-ignore: Deno WebSocket client supports headers in the edge runtime.
-  const vertexSocket = new WebSocket(vertexUrl, [], {
-    headers: { Authorization: `Bearer ${accessToken}` }
-  });
+  const vertexUrl = getVertexWebSocketUrl(location, accessToken);
+  const vertexSocket = new WebSocket(vertexUrl);
 
   const pendingBrowserMessages: string[] = [];
   let vertexReady = false;
