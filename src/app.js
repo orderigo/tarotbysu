@@ -14,7 +14,7 @@ import { saveCapturedImage, generateTravelPhotoFromImages, generate3DModelFromIm
 window.THREE = THREE
 
 
-const hasPlyFaces = (geometry) => Boolean(geometry.index || geometry.getAttribute('normal'))
+const hasPlyFaces = (geometry) => Boolean(geometry.index)
 
 const normalizePlyGeometry = (geometry) => {
   geometry.computeBoundingBox()
