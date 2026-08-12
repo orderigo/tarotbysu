@@ -11,6 +11,7 @@ import { getLayeredPanoramaFromResult } from './utils/layeredPanorama.js'
 import { PLYLoader } from 'three/addons/loaders/PLYLoader.js'
 import { saveCapturedImage, generateTravelPhotoFromImages, generate3DModelFromImage } from './services/360ImageService.js'
 import { createProfileModal, addProfileStyles } from './components/Profile.js'
+import { createGeminiLiveVoiceAgent } from './services/geminiLiveVoiceAgent.js'
 
 window.THREE = THREE
 
@@ -59,6 +60,10 @@ const createPlyViewerObject = (geometry, {pointSize = 0.012, fallbackColor = 0x8
 const SUPABASE_URL = import.meta.env.VITE_SUPABASE_URL
 const SUPABASE_ANON_KEY = import.meta.env.VITE_SUPABASE_ANON_KEY
 const ADMIN_EMAIL = 'shweaung4u@gmail.com'
+const VERTEX_LIVE_PROXY_URL = import.meta.env.VITE_VERTEX_LIVE_PROXY_URL
+const VERTEX_PROJECT_ID = import.meta.env.VITE_VERTEX_PROJECT_ID
+const VERTEX_LOCATION = import.meta.env.VITE_VERTEX_LOCATION || 'us-central1'
+const GEMINI_LIVE_MODEL = import.meta.env.VITE_GEMINI_LIVE_MODEL || 'gemini-2.5-flash-native-audio-preview-09-2025'
 const supabase = SUPABASE_URL && SUPABASE_ANON_KEY ? createClient(SUPABASE_URL, SUPABASE_ANON_KEY) : null
 
 const getSupabaseMessage = () => supabase
@@ -500,12 +505,17 @@ const start360TourMode = () => {
       <div class="tour360__actions">
         <button type="button" data-tour-guide>Tour Guide</button>
         <button type="button" data-tour-next>Next Guide</button>
+        <button class="tour360__voice-agent" type="button" data-voice-agent aria-pressed="false">AI Voice Agent</button>
         <button type="button" data-gyro>Enable Gyro</button>
         <button type="button" data-capture>Capture Camera</button>
         <button class="tour360__generate-primary" type="button" data-generate-360>Generate 360 Image</button>
         <button class="tour360__ar-primary" type="button" data-ar>AR Object Placement</button>
       </div>
       <p class="tour360__status" aria-live="polite">Drag to look around. Tap Tour Guide for Myanmar narration.</p>
+      <div class="tour360__agent-panel" data-voice-agent-panel hidden>
+        <div><span class="tour360__agent-pulse"></span><strong>Vertex AI Gemini Live</strong></div>
+        <p data-voice-agent-transcript>Real-time panorama analysis and follow-up Q&A will appear here.</p>
+      </div>
       <a class="tour360__download" href="#" download="360-tour-capture.png" hidden>Download photo</a>
       </div>
     </div>
@@ -518,6 +528,7 @@ const start360TourMode = () => {
   const download = overlay.querySelector('.tour360__download')
   let lastCapturedImageData = null
   let lastCapturedObjectUrl = null
+  let activePanoramaContext = {imageUrl: tourPanoramaUrl, locationPrompt: 'Default 360 room panorama'}
   const hud = overlay.querySelector('.tour360__hud')
   const tourToggle = overlay.querySelector('.tour360__toggle')
   const menuToggle = overlay.querySelector('.tour360__menu-toggle')
@@ -541,7 +552,7 @@ const start360TourMode = () => {
     userId: () => authModal.getSession()?.user?.id,
     onGenerateNew: () => overlay.querySelector('[data-generate-360]')?.click(),
     onSelectLocation: ({imageUrl, layeredPanorama}) => {
-      if (imageUrl) applyLayeredPanorama({imageUrl, layeredPanorama})
+      if (imageUrl) applyLayeredPanorama({imageUrl, layeredPanorama, savedLocation: {location_name: 'Profile saved capture'}})
       status.textContent = 'Loaded saved Profile capture.'
     },
   })
@@ -670,8 +681,13 @@ const start360TourMode = () => {
     return segmentedTexture
   }
 
-  const applyLayeredPanorama = ({imageUrl, layeredPanorama} = {}) => {
+  const applyLayeredPanorama = ({imageUrl, layeredPanorama, locationPrompt, prompt, savedLocation, metadata} = {}) => {
     if (!imageUrl) return
+    activePanoramaContext = {
+      imageUrl,
+      locationPrompt: locationPrompt || prompt || savedLocation?.location_name || metadata?.prompt || activePanoramaContext.locationPrompt || 'Generated 360 panorama'
+    }
+    window.dispatchEvent(new CustomEvent('tour360-panorama-context', {detail: activePanoramaContext}))
     const normalized = getLayeredPanoramaFromResult({layeredPanorama})
     textureLoader.load(imageUrl, (baseTexture) => {
       baseTexture.colorSpace = THREE.SRGBColorSpace
@@ -722,6 +738,18 @@ const start360TourMode = () => {
   const guide = buildTourGuide({
     onStatus: (text) => { status.textContent = text },
     onTranscript: (text) => { status.textContent = text },
+  })
+  const voiceButton = overlay.querySelector('[data-voice-agent]')
+  const voicePanel = overlay.querySelector('[data-voice-agent-panel]')
+  const voiceTranscript = overlay.querySelector('[data-voice-agent-transcript]')
+  const voiceAgent = createGeminiLiveVoiceAgent({
+    vertexProxyUrl: VERTEX_LIVE_PROXY_URL,
+    vertexProjectId: VERTEX_PROJECT_ID,
+    vertexLocation: VERTEX_LOCATION,
+    model: GEMINI_LIVE_MODEL,
+    getContext: () => ({...activePanoramaContext, canvas}),
+    onStatus: (text) => { status.textContent = text },
+    onTranscript: (text) => { voiceTranscript.textContent = text }
   })
   const resize = () => {
     renderer.setSize(canvas.clientWidth || window.innerWidth, canvas.clientHeight || window.innerHeight, false)
@@ -800,6 +828,24 @@ const start360TourMode = () => {
   })
   overlay.querySelector('[data-tour-guide]').addEventListener('click', guide.start)
   overlay.querySelector('[data-tour-next]').addEventListener('click', guide.next)
+  voiceButton.addEventListener('click', async () => {
+    const active = voiceButton.getAttribute('aria-pressed') === 'true'
+    if (active) {
+      await voiceAgent.stop()
+      voiceButton.setAttribute('aria-pressed', 'false')
+      voiceButton.textContent = 'AI Voice Agent'
+      voicePanel.hidden = true
+      return
+    }
+    try {
+      await voiceAgent.start()
+      voiceButton.setAttribute('aria-pressed', 'true')
+      voiceButton.textContent = 'Stop AI Voice'
+      voicePanel.hidden = false
+    } catch (error) {
+      status.textContent = error.message || 'Unable to start Gemini Live Voice Agent.'
+    }
+  })
   overlay.querySelector('[data-gyro]').addEventListener('click', async (event) => {
     try {
       if (typeof window.DeviceOrientationEvent?.requestPermission === 'function') {
@@ -1014,6 +1060,7 @@ const start360TourMode = () => {
     window.removeEventListener('resize', resize)
     window.removeEventListener('deviceorientation', onOrientation)
     guide.stop()
+    voiceAgent.stop()
     clearLayeredPanorama()
     clearTripoWorld()
     delete window.loadLayeredPanorama
