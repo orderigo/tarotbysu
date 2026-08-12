@@ -61,7 +61,14 @@ export function setup360Generator(options = {}) {
   function loadImageIntoViewer(imageUrl, panoramaData = {}) {
     try {
       if (typeof window.loadLayeredPanorama === 'function') {
-        window.loadLayeredPanorama({ imageUrl, layeredPanorama: panoramaData.layeredPanorama || panoramaData.metadata?.layered_panorama || panoramaData.savedLocation?.metadata?.layered_panorama });
+        window.loadLayeredPanorama({
+          imageUrl,
+          layeredPanorama: panoramaData.layeredPanorama || panoramaData.metadata?.layered_panorama || panoramaData.savedLocation?.metadata?.layered_panorama,
+          locationPrompt: panoramaData.location || panoramaData.locationPrompt || panoramaData.prompt || panoramaData.savedLocation?.location_name || panoramaData.metadata?.prompt,
+          prompt: panoramaData.prompt,
+          savedLocation: panoramaData.savedLocation,
+          metadata: panoramaData.metadata
+        });
         return;
       }
 
