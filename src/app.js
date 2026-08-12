@@ -10,6 +10,7 @@ import { setup360Generator } from './integrations/setup360Generator.js'
 import { getLayeredPanoramaFromResult } from './utils/layeredPanorama.js'
 import { PLYLoader } from 'three/addons/loaders/PLYLoader.js'
 import { saveCapturedImage, generateTravelPhotoFromImages, generate3DModelFromImage } from './services/360ImageService.js'
+import { createProfileModal, addProfileStyles } from './components/Profile.js'
 
 window.THREE = THREE
 
@@ -477,8 +478,10 @@ const start360TourMode = () => {
       <div class="tour360__menu">
         <button class="tour360__menu-toggle" type="button" aria-expanded="false" aria-controls="tour360-menu-list">Menu Control</button>
         <div class="tour360__menu-list" id="tour360-menu-list" hidden>
-          <button type="button" data-auth-open="login">Login</button>
+          <button type="button" data-auth-open="login">Sign in</button>
+          <button type="button" data-auth-open="signup">Sign up</button>
           <button type="button" data-auth-open="profile">Profile</button>
+          <button type="button" data-auth-logout hidden>Logout</button>
           <button type="button">Plan</button>
           <button type="button">Partner</button>
         </div>
@@ -519,12 +522,27 @@ const start360TourMode = () => {
   const tourToggle = overlay.querySelector('.tour360__toggle')
   const menuToggle = overlay.querySelector('.tour360__menu-toggle')
   const menuList = overlay.querySelector('.tour360__menu-list')
+  addProfileStyles()
+  const updateAuthMenu = ({session, profile} = {}) => {
+    const loginButton = overlay.querySelector('[data-auth-open="login"]')
+    const signupButton = overlay.querySelector('[data-auth-open="signup"]')
+    const profileButton = overlay.querySelector('[data-auth-open="profile"]')
+    const logoutButton = overlay.querySelector('[data-auth-logout]')
+    const isSignedIn = Boolean(session?.user)
+    if (loginButton) loginButton.hidden = isSignedIn
+    if (signupButton) signupButton.hidden = isSignedIn
+    if (logoutButton) logoutButton.hidden = !isSignedIn
+    if (profileButton) profileButton.textContent = profile?.email || session?.user?.email ? `Profile (${profile?.email || session.user.email})` : 'Profile'
+  }
   const authModal = createAuthModal({
-    onAuthChange: ({session, profile}) => {
-      const loginButton = overlay.querySelector('[data-auth-open="login"]')
-      const profileButton = overlay.querySelector('[data-auth-open="profile"]')
-      loginButton.textContent = session ? 'Account' : 'Login'
-      profileButton.textContent = profile?.email ? `Profile (${profile.email})` : 'Profile'
+    onAuthChange: updateAuthMenu,
+  })
+  const profileModal = createProfileModal({
+    userId: () => authModal.getSession()?.user?.id,
+    onGenerateNew: () => overlay.querySelector('[data-generate-360]')?.click(),
+    onSelectLocation: ({imageUrl, layeredPanorama}) => {
+      if (imageUrl) applyLayeredPanorama({imageUrl, layeredPanorama})
+      status.textContent = 'Loaded saved Profile capture.'
     },
   })
   const renderer = new THREE.WebGLRenderer({canvas, antialias: true, preserveDrawingBuffer: true})
@@ -773,7 +791,13 @@ const start360TourMode = () => {
   })
 
   overlay.querySelector('[data-auth-open="login"]').addEventListener('click', () => authModal.open('login'))
-  overlay.querySelector('[data-auth-open="profile"]').addEventListener('click', () => authModal.open('profile'))
+  overlay.querySelector('[data-auth-open="signup"]').addEventListener('click', () => authModal.open('signup'))
+  overlay.querySelector('[data-auth-open="profile"]').addEventListener('click', () => profileModal.open())
+  overlay.querySelector('[data-auth-logout]').addEventListener('click', async () => {
+    if (supabase) await supabase.auth.signOut()
+    updateAuthMenu({session: null, profile: null})
+    status.textContent = 'Logged out successfully.'
+  })
   overlay.querySelector('[data-tour-guide]').addEventListener('click', guide.start)
   overlay.querySelector('[data-tour-next]').addEventListener('click', guide.next)
   overlay.querySelector('[data-gyro]').addEventListener('click', async (event) => {

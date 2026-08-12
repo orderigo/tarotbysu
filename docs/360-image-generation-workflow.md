@@ -77,7 +77,7 @@ Deploy `supabase/functions/generate-360-image` and keep CometAPI, Cloudinary, an
 
 ### 2. Database Setup (Supabase)
 
-Run the SQL script in `docs/sql/user_locations_table.sql` to create the necessary table:
+For the current Profile screen, run `docs/sql/profile_setup.sql` first. It creates `profiles`, `user_locations`, profile auto-creation triggers, and RLS policies. The older `docs/sql/user_locations_table.sql` is kept only as a legacy table reference:
 
 ```sql
 -- Create user_locations table

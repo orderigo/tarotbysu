@@ -74,11 +74,11 @@ export function createProfileModal(options = {}) {
           ${locations.map(loc => `
             <div class="profile-location-card" data-location-id="${loc.id}">
               <div class="profile-location-image">
-                <img src="${loc.image_url}" alt="${loc.location_name}" loading="lazy">
+                ${loc.image_url ? `<img src="${loc.image_url}" alt="${loc.location_name}" loading="lazy">` : '<div class="profile-location-placeholder">3D Model</div>'}
                 <div class="profile-location-actions">
-                  <button class="profile-btn profile-btn--use" data-action="use" data-id="${loc.id}" data-url="${loc.image_url}">
+                  ${loc.image_url ? `<button class="profile-btn profile-btn--use" data-action="use" data-id="${loc.id}" data-url="${loc.image_url}">
                     <span>Use</span>
-                  </button>
+                  </button>` : ''}
                   <button class="profile-btn profile-btn--delete" data-action="delete" data-id="${loc.id}">
                     <span>Delete</span>
                   </button>
@@ -137,7 +137,8 @@ export function createProfileModal(options = {}) {
    */
   async function loadProfile() {
     const resolvedUserId = getUserId();
-    if (!resolvedUserId || !supabase) return { email: 'User', role: 'viewer' };
+    const { data: { user } = {} } = supabase ? await supabase.auth.getUser() : { data: { user: null } };
+    if (!resolvedUserId || !supabase) return { email: user?.email || 'Unknown', role: 'viewer', created_at: user?.created_at || null };
 
     try {
       const { data: profile, error } = await supabase
@@ -148,13 +149,13 @@ export function createProfileModal(options = {}) {
 
       if (error || !profile) {
         // Profile doesn't exist, show default
-        return { email: 'User', role: 'viewer' };
+        return { email: user?.email || 'Unknown', role: 'viewer', created_at: user?.created_at || null };
       }
 
-      return profile;
+      return { ...profile, email: profile.email || user?.email || 'Unknown', role: profile.role || 'viewer', created_at: profile.created_at || user?.created_at || null };
     } catch (error) {
       console.error('Error loading profile:', error);
-      return { email: 'User', role: 'viewer' };
+      return { email: user?.email || 'Unknown', role: 'viewer', created_at: user?.created_at || null };
     }
   }
 
@@ -317,7 +318,7 @@ export function createProfileModal(options = {}) {
       profileInfo.innerHTML = `
         <div class="profile-info-item">
           <span class="profile-info-label">Email</span>
-          <span class="profile-info-value">${profile.email || 'N/A'}</span>
+          <span class="profile-info-value">${profile.email || 'Unknown'}</span>
         </div>
         <div class="profile-info-item">
           <span class="profile-info-label">Role</span>
@@ -325,9 +326,12 @@ export function createProfileModal(options = {}) {
         </div>
         <div class="profile-info-item">
           <span class="profile-info-label">Member Since</span>
-          <span class="profile-info-value">${profile.created_at ? new Date(profile.created_at).toLocaleDateString() : 'N/A'}</span>
+          <span class="profile-info-value">${profile.created_at ? new Date(profile.created_at).toLocaleDateString() : 'Unknown'}</span>
         </div>
       `;
+    } else {
+      profileInfo.innerHTML = '<p>Please log in to view Email, Role, and Member Since.</p>';
+      locationsList.innerHTML = '<p>Please log in to view My Captures & 3D Models.</p>';
     }
 
     // Load locations if starting on locations tab
@@ -567,6 +571,15 @@ export function addProfileStyles() {
       position: relative;
       height: 180px;
       overflow: hidden;
+    }
+
+    .profile-location-placeholder {
+      display: grid;
+      place-items: center;
+      min-height: 180px;
+      color: #8fffc4;
+      background: linear-gradient(135deg, #101936, #0f3460);
+      font-weight: 800;
     }
 
     .profile-location-image img {

@@ -168,7 +168,7 @@ export async function getMyLocations(userId, options = {}) {
       data = fallback.data;
     }
 
-    return (data || []).filter((location) => location.image_url);
+    return (data || []).filter((location) => location.image_url || location.metadata?.tripo_splat_world?.worldUrl || location.model_url);
   } catch (error) {
     console.error('Error fetching My Locations:', error);
     return [];
