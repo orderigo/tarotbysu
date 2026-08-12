@@ -16,8 +16,22 @@ create table if not exists public.portal_worlds (
   updated_at timestamptz not null default now()
 );
 
+create table if not exists public.ar_objects (
+  id uuid primary key default gen_random_uuid(),
+  name text not null,
+  category text not null default 'Furniture',
+  model_url text,
+  affiliate_url text,
+  scale numeric not null default 0.65,
+  description text,
+  created_by uuid references auth.users(id) on delete set null,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
 alter table public.profiles enable row level security;
 alter table public.portal_worlds enable row level security;
+alter table public.ar_objects enable row level security;
 
 -- A logged-in user can read their own profile.
 create policy "Users can read own profile"
@@ -44,6 +58,31 @@ create policy "Authenticated users can read portal worlds"
   for select
   to authenticated
   using (true);
+
+-- Everyone can browse affiliate furniture; only the admin email can manage records.
+create policy "Anyone can read affiliate AR objects"
+  on public.ar_objects
+  for select
+  using (true);
+
+create policy "Only configured admin can create affiliate AR objects"
+  on public.ar_objects
+  for insert
+  to authenticated
+  with check ((auth.jwt() ->> 'email') = 'shweaung4u@gmail.com');
+
+create policy "Only configured admin can update affiliate AR objects"
+  on public.ar_objects
+  for update
+  to authenticated
+  using ((auth.jwt() ->> 'email') = 'shweaung4u@gmail.com')
+  with check ((auth.jwt() ->> 'email') = 'shweaung4u@gmail.com');
+
+create policy "Only configured admin can delete affiliate AR objects"
+  on public.ar_objects
+  for delete
+  to authenticated
+  using ((auth.jwt() ->> 'email') = 'shweaung4u@gmail.com');
 
 -- Editors and admins can create/update portal world config from the frontend editor.
 create policy "Editors can upsert portal worlds"
@@ -88,8 +127,8 @@ security definer set search_path = public
 as $$
 begin
   insert into public.profiles (id, email, role, status)
-  values (new.id, new.email, 'viewer', 'active')
-  on conflict (id) do update set email = excluded.email, updated_at = now();
+  values (new.id, new.email, case when new.email = 'shweaung4u@gmail.com' then 'admin' else 'viewer' end, 'active')
+  on conflict (id) do update set email = excluded.email, role = excluded.role, updated_at = now();
   return new;
 end;
 $$;
@@ -99,5 +138,7 @@ create trigger on_auth_user_created
   after insert on auth.users
   for each row execute procedure public.handle_new_user();
 
--- After your first signup, promote yourself by replacing the email below.
--- update public.profiles set role = 'admin' where email = 'you@example.com';
+-- Ensure the configured administrator is promoted after their first signup.
+update public.profiles
+set role = 'admin', status = 'active', updated_at = now()
+where email = 'shweaung4u@gmail.com';
