@@ -5,7 +5,8 @@ const corsHeaders = {
 };
 
 const DEFAULT_LOCATION = 'us-central1';
-const DEFAULT_MODEL = 'gemini-2.5-flash-native-audio-preview-09-2025';
+const DEFAULT_MODEL = 'gemini-live-2.5-flash-native-audio';
+const DEFAULT_VERTEX_API_VERSION = 'v1beta1';
 const OAUTH_TOKEN_URL = 'https://oauth2.googleapis.com/token';
 const OAUTH_SCOPE = 'https://www.googleapis.com/auth/cloud-platform';
 
@@ -77,6 +78,7 @@ function getServiceAccount() {
   const raw = Deno.env.get('GOOGLE_SERVICE_ACCOUNT_JSON');
   if (!raw) throw new Error('GOOGLE_SERVICE_ACCOUNT_JSON Supabase secret is not configured.');
   const serviceAccount = JSON.parse(raw) as ServiceAccount;
+  serviceAccount.private_key = serviceAccount.private_key?.replace(/\\n/g, '\n');
   if (!serviceAccount.client_email || !serviceAccount.private_key) {
     throw new Error('GOOGLE_SERVICE_ACCOUNT_JSON must include client_email and private_key.');
   }
@@ -105,11 +107,16 @@ async function getAccessToken() {
   return cachedToken.accessToken;
 }
 
+function normalizeLiveModel(model: string) {
+  return model.includes('native-audio-preview') ? DEFAULT_MODEL : model;
+}
+
 function getVertexWebSocketUrl(location: string, accessToken: string) {
+  const apiVersion = Deno.env.get('VERTEX_LIVE_API_VERSION') || DEFAULT_VERTEX_API_VERSION;
   const apiHost = location && location !== 'global'
     ? `${location}-aiplatform.googleapis.com`
     : 'aiplatform.googleapis.com';
-  const vertexUrl = new URL(`wss://${apiHost}/ws/google.cloud.aiplatform.v1.LlmBidiService/BidiGenerateContent`);
+  const vertexUrl = new URL(`wss://${apiHost}/ws/google.cloud.aiplatform.${apiVersion}.LlmBidiService/BidiGenerateContent`);
   // Supabase Edge Runtime has historically rejected the non-standard
   // WebSocket constructor headers option during the HTTP upgrade path, which
   // surfaces to the browser as an empty 502. Google accepts OAuth bearer tokens
@@ -127,7 +134,7 @@ function closeBoth(browserSocket: WebSocket, vertexSocket?: WebSocket, code = 10
 
 async function bridgeToVertex(browserSocket: WebSocket, url: URL) {
   const location = url.searchParams.get('location') || Deno.env.get('GOOGLE_CLOUD_LOCATION') || DEFAULT_LOCATION;
-  const model = url.searchParams.get('model') || DEFAULT_MODEL;
+  const model = normalizeLiveModel(url.searchParams.get('model') || DEFAULT_MODEL);
   const project = url.searchParams.get('project') || Deno.env.get('GOOGLE_CLOUD_PROJECT') || '';
   const accessToken = await getAccessToken();
   const vertexUrl = getVertexWebSocketUrl(location, accessToken);
@@ -164,7 +171,12 @@ async function bridgeToVertex(browserSocket: WebSocket, url: URL) {
     if (browserSocket.readyState === WebSocket.OPEN) browserSocket.send(event.data);
   };
   vertexSocket.onclose = (event) => closeBoth(browserSocket, vertexSocket, event.code || 1000, event.reason || 'Vertex AI websocket closed');
-  vertexSocket.onerror = () => closeBoth(browserSocket, vertexSocket, 1011, 'Vertex AI websocket error');
+  vertexSocket.onerror = () => {
+    if (browserSocket.readyState === WebSocket.OPEN) {
+      browserSocket.send(JSON.stringify({ error: 'Vertex AI websocket error. Verify the model name, location, API enablement, and service account IAM permissions.' }));
+    }
+    closeBoth(browserSocket, vertexSocket, 1011, 'Vertex AI websocket error');
+  };
 }
 
 Deno.serve((req) => {
