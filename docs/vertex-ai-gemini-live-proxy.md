@@ -48,17 +48,28 @@ Supabase secrets; never place it in a `VITE_` environment variable.
 supabase functions deploy vertex-gemini-live
 ```
 
+The WebSocket handshake is started by the browser `WebSocket` API, which cannot
+attach the Supabase `Authorization` header that JWT-verified Edge Functions
+expect. Keep JWT verification disabled for this function (configured in
+`supabase/config.toml`) or deploy it with `--no-verify-jwt`; otherwise the
+Supabase gateway rejects the upgrade before `Deno.upgradeWebSocket()` runs and
+the browser only reports a generic WebSocket connection failure.
+
 ## What the function does
 
-1. Upgrades the browser request to WebSocket with `Deno.upgradeWebSocket()`.
-2. Uses `GOOGLE_SERVICE_ACCOUNT_JSON` to mint a Google OAuth access token for
+1. Runs with Supabase JWT verification disabled so browser WebSocket upgrades
+   can reach the function.
+2. Upgrades the browser request to WebSocket with `Deno.upgradeWebSocket()`.
+3. Uses `GOOGLE_SERVICE_ACCOUNT_JSON` to mint a Google OAuth access token for
    `https://www.googleapis.com/auth/cloud-platform`.
-3. Opens Vertex AI Gemini Live at the regional endpoint:
+4. Opens Vertex AI Gemini Live at the regional endpoint:
    `wss://<location>-aiplatform.googleapis.com/ws/google.cloud.aiplatform.v1.LlmBidiService/BidiGenerateContent`.
-4. Sends the OAuth token in the outbound `Authorization: Bearer <token>` header.
-5. Forwards browser `setup`, `client_content`, and `realtime_input.media_chunks`
+5. Sends the OAuth token to Vertex AI on the outbound WebSocket URL because
+   the Edge Runtime WebSocket constructor does not support custom upgrade
+   headers reliably.
+6. Forwards browser `setup`, `client_content`, and `realtime_input.media_chunks`
    audio/video messages to Vertex AI.
-6. Forwards Vertex AI `serverContent` responses back to the browser for
+7. Forwards Vertex AI `serverContent` responses back to the browser for
    transcription and 24 kHz PCM audio playback.
 
 Supabase recommends keeping WebSocket Edge Functions alive with

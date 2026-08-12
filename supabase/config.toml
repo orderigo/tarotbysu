@@ -1,0 +1,2 @@
+[functions.vertex-gemini-live]
+verify_jwt = false
