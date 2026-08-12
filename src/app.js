@@ -13,6 +13,48 @@ import { saveCapturedImage, generateTravelPhotoFromImages, generate3DModelFromIm
 
 window.THREE = THREE
 
+
+const hasPlyFaces = (geometry) => Boolean(geometry.index || geometry.getAttribute('normal'))
+
+const normalizePlyGeometry = (geometry) => {
+  geometry.computeBoundingBox()
+  const center = new THREE.Vector3()
+  geometry.boundingBox?.getCenter(center)
+  geometry.translate(-center.x, -center.y, -center.z)
+  geometry.rotateX(-Math.PI / 2)
+  geometry.computeBoundingSphere()
+  return geometry
+}
+
+const createPlyViewerObject = (geometry, {pointSize = 0.012, fallbackColor = 0x8fffc4} = {}) => {
+  const hasVertexColors = Boolean(geometry.getAttribute('color'))
+  if (hasPlyFaces(geometry)) {
+    if (!geometry.getAttribute('normal')) geometry.computeVertexNormals()
+    const material = new THREE.MeshStandardMaterial({
+      vertexColors: hasVertexColors,
+      color: hasVertexColors ? 0xffffff : fallbackColor,
+      roughness: 0.72,
+      metalness: 0.02,
+      side: THREE.DoubleSide
+    })
+    const mesh = new THREE.Mesh(geometry, material)
+    mesh.userData.renderMode = hasVertexColors ? 'vertex-colored mesh' : 'mesh'
+    return mesh
+  }
+
+  const material = new THREE.PointsMaterial({
+    size: pointSize,
+    vertexColors: hasVertexColors,
+    color: hasVertexColors ? 0xffffff : fallbackColor,
+    transparent: true,
+    opacity: 0.96,
+    sizeAttenuation: true
+  })
+  const points = new THREE.Points(geometry, material)
+  points.userData.renderMode = hasVertexColors ? 'vertex-colored point cloud' : 'point cloud'
+  return points
+}
+
 const SUPABASE_URL = import.meta.env.VITE_SUPABASE_URL
 const SUPABASE_ANON_KEY = import.meta.env.VITE_SUPABASE_ANON_KEY
 const supabase = SUPABASE_URL && SUPABASE_ANON_KEY ? createClient(SUPABASE_URL, SUPABASE_ANON_KEY) : null
@@ -514,23 +556,14 @@ const start360TourMode = () => {
     }
 
     new PLYLoader().load(worldUrl, (geometry) => {
-      geometry.computeBoundingSphere()
-      geometry.center()
-      const material = new THREE.PointsMaterial({
-        size: 0.015,
-        vertexColors: Boolean(geometry.getAttribute('color')),
-        color: geometry.getAttribute('color') ? 0xffffff : 0x8fffc4,
-        transparent: true,
-        opacity: 0.94,
-        sizeAttenuation: true
-      })
-      const points = new THREE.Points(geometry, material)
+      normalizePlyGeometry(geometry)
+      const model = createPlyViewerObject(geometry, {pointSize: 0.018})
       const radius = geometry.boundingSphere?.radius || 1
-      points.scale.setScalar(70 / Math.max(radius, 0.001))
-      points.position.set(0, -18, -80)
-      tripoWorldGroup.add(points)
+      model.scale.setScalar(70 / Math.max(radius, 0.001))
+      model.position.set(0, -18, -80)
+      tripoWorldGroup.add(model)
       if (sourceImageUrl) applyLayeredPanorama({imageUrl: sourceImageUrl})
-      status.textContent = 'TripoSplat object reconstruction loaded. Drag or enable gyro to explore the generated Gaussian point cloud.'
+      status.textContent = `TripoSplat object reconstruction loaded as a ${model.userData.renderMode}. Drag or enable gyro to explore the upright model.`
     }, undefined, (error) => {
       console.error('Unable to load TripoSplat PLY world:', error)
       status.textContent = '3D world generated, but the browser could not load the PLY file. Check CORS or open the output URL directly.'
@@ -780,27 +813,62 @@ const start360TourMode = () => {
       modalScene.add(new THREE.AmbientLight(0xffffff, 1.2))
       runtime.renderer = modalRenderer
       runtime.scene = modalScene
+      const controls = {
+        yaw: 0,
+        pitch: 0.18,
+        distance: 4,
+        dragging: false,
+        pointerId: null,
+        lastX: 0,
+        lastY: 0,
+        target: new THREE.Vector3()
+      }
+      const updateCamera = () => {
+        controls.pitch = THREE.MathUtils.clamp(controls.pitch, -1.2, 1.2)
+        controls.distance = THREE.MathUtils.clamp(controls.distance, 1.2, 12)
+        modalCamera.position.set(
+          Math.sin(controls.yaw) * Math.cos(controls.pitch) * controls.distance,
+          Math.sin(controls.pitch) * controls.distance,
+          Math.cos(controls.yaw) * Math.cos(controls.pitch) * controls.distance
+        )
+        modalCamera.lookAt(controls.target)
+      }
+      modalCanvas.addEventListener('pointerdown', (event) => {
+        controls.dragging = true
+        controls.pointerId = event.pointerId
+        controls.lastX = event.clientX
+        controls.lastY = event.clientY
+        modalCanvas.setPointerCapture(event.pointerId)
+      })
+      modalCanvas.addEventListener('pointermove', (event) => {
+        if (!controls.dragging || controls.pointerId !== event.pointerId) return
+        controls.yaw -= (event.clientX - controls.lastX) * 0.008
+        controls.pitch += (event.clientY - controls.lastY) * 0.008
+        controls.lastX = event.clientX
+        controls.lastY = event.clientY
+        updateCamera()
+      })
+      const stopDrag = () => { controls.dragging = false; controls.pointerId = null }
+      modalCanvas.addEventListener('pointerup', stopDrag)
+      modalCanvas.addEventListener('pointercancel', stopDrag)
+      modalCanvas.addEventListener('wheel', (event) => {
+        event.preventDefault()
+        controls.distance += event.deltaY * 0.004
+        updateCamera()
+      }, {passive: false})
       new PLYLoader().load(worldUrl, (geometry) => {
-        geometry.computeBoundingSphere()
-        geometry.center()
-        const material = new THREE.PointsMaterial({
-          size: 0.012,
-          vertexColors: Boolean(geometry.getAttribute('color')),
-          color: geometry.getAttribute('color') ? 0xffffff : 0x8fffc4,
-          transparent: true,
-          opacity: 0.96,
-          sizeAttenuation: true
-        })
-        const points = new THREE.Points(geometry, material)
+        normalizePlyGeometry(geometry)
+        const model = createPlyViewerObject(geometry, {pointSize: 0.012})
         const radius = geometry.boundingSphere?.radius || 1
-        points.scale.setScalar(2.6 / Math.max(radius, 0.001))
-        modalScene.add(points)
+        model.scale.setScalar(2.6 / Math.max(radius, 0.001))
+        modalScene.add(model)
+        modalStatus.textContent = `PLY model loaded as a ${model.userData.renderMode}. Drag to orbit and scroll/pinch to zoom.`
+        updateCamera()
         const renderModel = () => {
           const {clientWidth, clientHeight} = modalCanvas
           modalRenderer.setSize(clientWidth || 1, clientHeight || 1, false)
           modalCamera.aspect = (clientWidth || 1) / Math.max(clientHeight || 1, 1)
           modalCamera.updateProjectionMatrix()
-          points.rotation.y += 0.006
           modalRenderer.render(modalScene, modalCamera)
           runtime.frameId = requestAnimationFrame(renderModel)
         }
