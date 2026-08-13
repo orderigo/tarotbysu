@@ -16,20 +16,22 @@ supabase/functions/vertex-gemini-live/index.ts
 ## Frontend environment
 
 ```env
-VITE_VERTEX_LIVE_PROXY_URL=https://your-project-ref.functions.supabase.co/vertex-gemini-live
+VITE_VERTEX_LIVE_PROXY_URL=https://your-project-ref.supabase.co/functions/v1/vertex-gemini-live
 VITE_VERTEX_PROJECT_ID=your-google-cloud-project-id
 VITE_VERTEX_LOCATION=us-central1
 VITE_GEMINI_LIVE_MODEL=gemini-live-2.5-flash-native-audio
 ```
 
 `VITE_VERTEX_LIVE_PROXY_URL` may be `https://` or `wss://`; the client normalizes
-HTTP(S) URLs to WebSocket protocols. Prefer the dedicated `functions.supabase.co`
-host for WebSockets. If an older dashboard URL such as
-`https://<project-ref>.supabase.co/functions/v1/vertex-gemini-live` is supplied,
-the client rewrites it to
-`wss://<project-ref>.functions.supabase.co/vertex-gemini-live` before opening the
-WebSocket. The client appends `project`, `location`, and `model` query parameters
-so the Supabase function can open the matching Vertex AI Gemini Live session.
+HTTP(S) URLs to WebSocket protocols. Use the standard Supabase Edge Functions
+route: `https://<project-ref>.supabase.co/functions/v1/vertex-gemini-live`. Do
+not configure the app to call `https://<project-ref>.supabase.co/vertex-gemini-live`
+directly because that skips the `/functions/v1/<function-name>` route. If an
+older `functions.supabase.co` host is supplied, the client rewrites it back to
+`wss://<project-ref>.supabase.co/functions/v1/vertex-gemini-live` before opening
+the WebSocket. The client appends `project`, `location`, and `model` query
+parameters so the Supabase function can open the matching Vertex AI Gemini Live
+session.
 
 ## Required Supabase secrets
 
