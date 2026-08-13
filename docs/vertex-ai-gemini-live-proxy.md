@@ -65,8 +65,7 @@ the browser only reports a generic WebSocket connection failure.
 ## Diagnosing browser `WebSocket connection failed` errors
 
 A browser console message like this means the Supabase function did not complete
-the WebSocket upgrade, or the proxy opened and then closed while connecting to
-Vertex AI:
+the WebSocket upgrade, or the function crashed during the upgrade path:
 
 ```text
 WebSocket connection to 'wss://<project-ref>.supabase.co/functions/v1/vertex-gemini-live?...' failed
@@ -87,13 +86,15 @@ Check these items in order:
    healthy deployment returns the JSON health message from the non-WebSocket
    branch. A 401/403 points to JWT/config deployment problems; a 404 points to a
    wrong project ref, path, or undeployed function.
-4. Check Supabase Edge Function logs for `GOOGLE_SERVICE_ACCOUNT_JSON` parsing,
+4. If Supabase logs show `GET | 502` only for requests with
+   `connection: Upgrade`, redeploy this version of the function. It avoids
+   Node-only WebSocket clients because they can crash in the Supabase Edge
+   Runtime before the browser receives a `101 Switching Protocols` response.
+5. Check Supabase Edge Function logs for `GOOGLE_SERVICE_ACCOUNT_JSON` parsing,
    Google OAuth token exchange, Vertex AI API enablement, model name, location,
    or IAM permission errors. These happen after the browser socket opens and can
-   still appear in the console as a generic WebSocket failure. The proxy must
-   connect to Vertex AI with the `Authorization: Bearer <token>` WebSocket
-   header, not an `access_token` URL query parameter.
-5. Keep the frontend model value on the GA native-audio model
+   still appear in the console as a generic WebSocket failure.
+6. Keep the frontend model value on the GA native-audio model
    `gemini-live-2.5-flash-native-audio`. Older `native-audio-preview` values are
    normalized by the client and function, but using the current model directly
    makes environment mismatches easier to spot.
@@ -106,10 +107,9 @@ Check these items in order:
 3. Uses `GOOGLE_SERVICE_ACCOUNT_JSON` to mint a Google OAuth access token for
    `https://www.googleapis.com/auth/cloud-platform`.
 4. Opens Vertex AI Gemini Live at the regional endpoint:
-   `wss://<location>-aiplatform.googleapis.com/ws/google.cloud.aiplatform.v1.LlmBidiService/BidiGenerateContent`.
-5. Sends the OAuth token to Vertex AI in the outbound WebSocket
-   `Authorization: Bearer <token>` header, matching the Vertex AI WebSocket
-   handshake documented by Google.
+   `wss://<location>-aiplatform.googleapis.com/ws/google.cloud.aiplatform.v1beta1.LlmBidiService/BidiGenerateContent`.
+5. Sends the OAuth token to Vertex AI on the outbound WebSocket URL while
+   keeping the Supabase Edge Runtime connection path standards-compatible.
 6. Forwards browser `setup`, `client_content`, and `realtime_input.media_chunks`
    audio/video messages to Vertex AI.
 7. Forwards Vertex AI `serverContent` responses back to the browser for

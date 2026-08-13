@@ -119,6 +119,7 @@ function getVertexWebSocketUrl(location: string) {
     ? `${location}-aiplatform.googleapis.com`
     : 'aiplatform.googleapis.com';
   const vertexUrl = new URL(`wss://${apiHost}/ws/google.cloud.aiplatform.${apiVersion}.LlmBidiService/BidiGenerateContent`);
+  vertexUrl.searchParams.set('access_token', accessToken);
   return vertexUrl.toString();
 }
 
