@@ -1,0 +1,242 @@
+# Combined Docker Compose for AI Voice Agent System
+# 
+# This file deploys all three integrations together:
+# - Web App (360 Panorama Viewer + Voice Agent)
+# - Telegram Bot (Voice messages via Telegram)
+# - Phone System (Twilio phone calls)
+#
+# Usage:
+#   docker-compose -f docker-compose.combined.yml up -d --build
+#
+# Access:
+#   Web App: http://localhost:5173
+#   Telegram Bot: Configure webhook to http://localhost:3000/webhook
+#   Phone System: Configure Twilio webhook to http://localhost:3001/twiml/voice
+#
+# For production, use with nginx-combined.conf for HTTPS
+
+version: '3.8'
+
+services:
+  # ===========================================
+  # WEB APP - 360 Panorama Viewer + Voice Agent
+  # ===========================================
+  web:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: ai-voice-web
+    restart: unless-stopped
+    ports:
+      - "5173:5173"
+    environment:
+      # Supabase Configuration
+      - VITE_SUPABASE_URL=${SUPABASE_URL:-https://your-project.supabase.co}
+      - VITE_SUPABASE_ANON_KEY=${SUPABASE_ANON_KEY}
+      
+      # Vertex AI Configuration
+      - VITE_VERTEX_LIVE_PROXY_URL=${VITE_VERTEX_LIVE_PROXY_URL:-https://your-project.supabase.co/functions/v1/vertex-gemini-live}
+      - VITE_VERTEX_PROJECT_ID=${VITE_VERTEX_PROJECT_ID}
+      - VITE_VERTEX_LOCATION=${VITE_VERTEX_LOCATION:-asia-southeast1}
+      - VITE_GEMINI_LIVE_MODEL=${VITE_GEMINI_LIVE_MODEL:-gemini-live-2.5-flash-native-audio}
+      
+      # Myanmar Configuration
+      - VITE_DEFAULT_LANGUAGE=${VITE_DEFAULT_LANGUAGE:-my}
+      - VITE_TIMEZONE=${VITE_TIMEZONE:-Asia/Yangon}
+      
+      # Node Configuration
+      - NODE_ENV=${NODE_ENV:-development}
+    volumes:
+      # For development, mount source files
+      - ./src:/app/src:ro
+      - ./public:/app/public:ro
+      - ./index.html:/app/index.html:ro
+      - ./package.json:/app/package.json:ro
+    networks:
+      - ai-network
+    healthcheck:
+      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://localhost:5173"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 10s
+
+  # ===========================================
+  # TELEGRAM BOT - Voice Messages via Telegram
+  # ===========================================
+  telegram:
+    build:
+      context: .
+      dockerfile: Dockerfile.telegram
+    container_name: ai-voice-telegram
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    environment:
+      # Telegram Configuration
+      - TELEGRAM_BOT_TOKEN=${TELEGRAM_BOT_TOKEN}
+      
+      # Vertex AI Configuration
+      - VITE_VERTEX_LIVE_PROXY_URL=${VITE_VERTEX_LIVE_PROXY_URL:-https://your-project.supabase.co/functions/v1/vertex-gemini-live}
+      - VITE_VERTEX_PROJECT_ID=${VITE_VERTEX_PROJECT_ID}
+      - VITE_VERTEX_LOCATION=${VITE_VERTEX_LOCATION:-asia-southeast1}
+      - VITE_GEMINI_LIVE_MODEL=${VITE_GEMINI_LIVE_MODEL:-gemini-live-2.5-flash-native-audio}
+      
+      # Myanmar Configuration
+      - TELEGRAM_DEFAULT_LANGUAGE=${TELEGRAM_DEFAULT_LANGUAGE:-my}
+      
+      # Server Configuration
+      - PORT=3000
+      - NODE_ENV=${NODE_ENV:-production}
+      - BASE_URL=${TELEGRAM_BASE_URL:-http://localhost:3000}
+    networks:
+      - ai-network
+    healthcheck:
+      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://localhost:3000/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 10s
+    depends_on:
+      - web
+
+  # ===========================================
+  # PHONE SYSTEM - Twilio Phone Calls
+  # ===========================================
+  phone:
+    build:
+      context: .
+      dockerfile: Dockerfile.phone
+    container_name: ai-voice-phone
+    restart: unless-stopped
+    ports:
+      - "3001:3001"
+    environment:
+      # Twilio Configuration
+      - TWILIO_ACCOUNT_SID=${TWILIO_ACCOUNT_SID}
+      - TWILIO_AUTH_TOKEN=${TWILIO_AUTH_TOKEN}
+      - TWILIO_PHONE_NUMBER=${TWILIO_PHONE_NUMBER}
+      
+      # Vertex AI Configuration
+      - VITE_VERTEX_LIVE_PROXY_URL=${VITE_VERTEX_LIVE_PROXY_URL:-https://your-project.supabase.co/functions/v1/vertex-gemini-live}
+      - VITE_VERTEX_PROJECT_ID=${VITE_VERTEX_PROJECT_ID}
+      - VITE_VERTEX_LOCATION=${VITE_VERTEX_LOCATION:-asia-southeast1}
+      - VITE_GEMINI_LIVE_MODEL=${VITE_GEMINI_LIVE_MODEL:-gemini-live-2.5-flash-native-audio}
+      
+      # Myanmar Configuration
+      - PHONE_DEFAULT_LANGUAGE=${PHONE_DEFAULT_LANGUAGE:-my}
+      
+      # Server Configuration
+      - PORT=3001
+      - NODE_ENV=${NODE_ENV:-production}
+      - BASE_URL=${PHONE_BASE_URL:-http://localhost:3001}
+    networks:
+      - ai-network
+    healthcheck:
+      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://localhost:3001/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 10s
+    depends_on:
+      - web
+
+  # ===========================================
+  # NGINX - Reverse Proxy with HTTPS
+  # ===========================================
+  nginx:
+    image: nginx:alpine
+    container_name: ai-voice-nginx
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./nginx-combined.conf:/etc/nginx/nginx.conf:ro
+      - ./ssl:/etc/nginx/ssl:ro
+    depends_on:
+      - web
+      - telegram
+      - phone
+    networks:
+      - ai-network
+    healthcheck:
+      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://localhost"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  # ===========================================
+  # REDIS - For session management (optional)
+  # ===========================================
+  redis:
+    image: redis:alpine
+    container_name: ai-voice-redis
+    restart: unless-stopped
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis-data:/data
+    networks:
+      - ai-network
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  # ===========================================
+  # PROMETHEUS - Monitoring (optional)
+  # ===========================================
+  prometheus:
+    image: prom/prometheus:latest
+    container_name: ai-voice-prometheus
+    restart: unless-stopped
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus-data:/prometheus
+    networks:
+      - ai-network
+    healthcheck:
+      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://localhost:9090"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  # ===========================================
+  # GRAFANA - Visualization (optional)
+  # ===========================================
+  grafana:
+    image: grafana/grafana:latest
+    container_name: ai-voice-grafana
+    restart: unless-stopped
+    ports:
+      - "3002:3000"
+    volumes:
+      - grafana-data:/var/lib/grafana
+    depends_on:
+      - prometheus
+    networks:
+      - ai-network
+    healthcheck:
+      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://localhost:3000"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+# ===========================================
+# VOLUMES
+# ===========================================
+volumes:
+  redis-data:
+  prometheus-data:
+  grafana-data:
+
+# ===========================================
+# NETWORKS
+# ===========================================
+networks:
+  ai-network:
+    driver: bridge
