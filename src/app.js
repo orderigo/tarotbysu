@@ -576,9 +576,18 @@ const start360TourMode = () => {
 
   const clearLayeredPanorama = () => {
     layeredPanoramaGroup.children.forEach((child) => {
-      child.material?.map?.dispose?.()
-      child.material?.dispose?.()
-      child.geometry?.dispose?.()
+      if (child.material?.map) {
+        child.material.map.dispose()
+        child.material.map = null
+      }
+      if (child.material) {
+        child.material.dispose()
+        child.material = null
+      }
+      if (child.geometry) {
+        child.geometry.dispose()
+        child.geometry = null
+      }
     })
     layeredPanoramaGroup.clear()
   }
@@ -676,8 +685,11 @@ const start360TourMode = () => {
     }
     drawLayerMask(context, layer.mask, width, height)
     const segmentedTexture = new THREE.CanvasTexture(canvasTexture)
+    segmentedTexture.flipY = false
     segmentedTexture.colorSpace = THREE.SRGBColorSpace
+    segmentedTexture.encoding = THREE.sRGBEncoding
     segmentedTexture.needsUpdate = true
+    canvasTexture.remove()
     return segmentedTexture
   }
 
@@ -697,14 +709,15 @@ const start360TourMode = () => {
       clearLayeredPanorama()
 
       normalized.layers.filter((layer) => layer.parallax > 0 || layer.mask?.type !== 'full').forEach((layer, index) => {
-        const layerTexture = createSegmentedLayerTexture(baseTexture.image, layer) || baseTexture.clone()
-        layerTexture.needsUpdate = true
+        const layerTexture = createSegmentedLayerTexture(baseTexture.image, layer) || null
+        if (layerTexture) layerTexture.needsUpdate = true
         const material = new THREE.MeshBasicMaterial({
           map: layerTexture,
           side: THREE.BackSide,
           transparent: true,
           opacity: layer.opacity,
           depthWrite: false,
+          depthFunc: THREE.LessEqualDepth,
           depthTest: true,
           blending: layer.blendMode === 'additive' ? THREE.AdditiveBlending : THREE.NormalBlending
         })
@@ -767,11 +780,15 @@ const start360TourMode = () => {
     camera.position.set(pointerDepth.x * 1.4, pointerDepth.y * 0.7, Math.sin(performance.now() * 0.00045) * 0.35)
     layeredPanoramaGroup.children.forEach((mesh) => {
       const layer = mesh.userData.layeredPanorama
-      if (!layer?.parallax || !mesh.material?.map) return
+      if (!layer?.parallax || !mesh.material?.map) {
+        if (mesh.material) mesh.material.needsUpdate = true
+        return
+      }
       mesh.material.map.offset.x = pointerDepth.x * layer.parallax
       mesh.material.map.offset.y = pointerDepth.y * layer.verticalParallax
       mesh.rotation.y = yaw * layer.parallax * 0.8
       mesh.rotation.x = pitch * layer.verticalParallax * 0.8
+      mesh.material.needsUpdate = true
     })
     renderer.render(scene, camera)
     frameId = requestAnimationFrame(render)

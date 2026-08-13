@@ -134,7 +134,7 @@ async function bridgeToVertex(browserSocket: WebSocket, url: URL) {
   const model = normalizeLiveModel(url.searchParams.get('model') || DEFAULT_MODEL);
   const project = url.searchParams.get('project') || Deno.env.get('GOOGLE_CLOUD_PROJECT') || '';
   const accessToken = await getAccessToken();
-  const vertexUrl = getVertexWebSocketUrl(location);
+  const vertexUrl = getVertexWebSocketUrl(location, accessToken);
   const vertexSocket = new VertexWebSocket(vertexUrl, {
     headers: { Authorization: `Bearer ${accessToken}` }
   });
