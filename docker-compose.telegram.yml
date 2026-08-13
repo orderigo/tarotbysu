@@ -1,0 +1,56 @@
+version: '3.8'
+
+services:
+  telegram-voice-agent:
+    build:
+      context: .
+      dockerfile: Dockerfile.telegram
+    container_name: telegram-voice-agent
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    environment:
+      # Telegram Configuration
+      - TELEGRAM_BOT_TOKEN=${TELEGRAM_BOT_TOKEN}
+      
+      # Vertex AI Configuration
+      - VITE_VERTEX_LIVE_PROXY_URL=${VITE_VERTEX_LIVE_PROXY_URL}
+      - VITE_VERTEX_PROJECT_ID=${VITE_VERTEX_PROJECT_ID}
+      - VITE_VERTEX_LOCATION=${VITE_VERTEX_LOCATION:-us-central1}
+      - VITE_GEMINI_LIVE_MODEL=${VITE_GEMINI_LIVE_MODEL:-gemini-live-2.5-flash-native-audio}
+      
+      # Server Configuration
+      - PORT=3000
+      - NODE_ENV=production
+    volumes:
+      # For development, mount the source code
+      - ./src:/app/src:ro
+      - ./package.json:/app/package.json:ro
+    networks:
+      - telegram-network
+    healthcheck:
+      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://localhost:3000/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 10s
+
+  # Optional: Nginx reverse proxy for HTTPS
+  nginx:
+    image: nginx:alpine
+    container_name: telegram-nginx
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./ssl:/etc/nginx/ssl:ro
+    depends_on:
+      - telegram-voice-agent
+    networks:
+      - telegram-network
+
+networks:
+  telegram-network:
+    driver: bridge
