@@ -159,23 +159,31 @@ npm run serve
 
 ### Gemini Live AI Voice Agent
 
-The AR portal shows a Gemini Live AI Voice Agent panel after the visitor enters the portal world. Tap **Start Voice** inside the portal and allow microphone access to stream 16 kHz PCM microphone audio to Gemini Live and play 24 kHz PCM spoken responses.
+The AR portal shows a Gemini Live AI Voice Agent panel after the visitor enters the portal world. Tap **Start Voice** inside the portal and allow microphone access to stream 16 kHz PCM microphone audio through the Supabase Edge Function proxy and play 24 kHz PCM spoken responses.
 
-Set one of these environment variables before running the app:
+For Vercel deployments, configure only the public `VITE_` values needed by the browser:
 
 ```env
-# Recommended for production: mint this server-side and pass only the short-lived token to the browser.
-VITE_GEMINI_LIVE_EPHEMERAL_TOKEN=your-short-lived-token
-
-# Local prototype fallback from Google AI Studio. Do not expose this in production builds.
-# Google AI Studio API keys usually start with AIza.
-VITE_GEMINI_API_KEY=your-google-ai-studio-api-key
-
-# Optional override; defaults to models/gemini-3.1-flash-live-preview.
-VITE_GEMINI_LIVE_MODEL=models/gemini-3.1-flash-live-preview
+VITE_VERTEX_LIVE_PROXY_URL=https://lbgltzyqlmrwgxrewzuc.supabase.co/functions/v1/vertex-gemini-live
+VITE_VERTEX_PROJECT_ID=absolute-seer-399419
+VITE_VERTEX_LOCATION=us-central1
+VITE_GEMINI_LIVE_MODEL=gemini-live-2.5-flash-native-audio
 ```
 
-If the panel still switches back to **Disconnected**, open the browser console and check the WebSocket close code. The most common causes are an API key that is restricted to the wrong website origin, a key without Gemini API access, an expired ephemeral token, or an unsupported `VITE_GEMINI_LIVE_MODEL`. Google AI Studio API keys usually start with `AIza`; OAuth/ephemeral-style tokens must connect to the constrained Live API endpoint as `access_token`, so the app automatically treats non-`AIza` credentials as ephemeral tokens to avoid the `Expected OAuth 2 access token` authentication error.
+Do **not** add Google service-account JSON, Google OAuth tokens, or Gemini API keys to Vercel for Voice Agent mode. Those credentials belong only in Supabase secrets because the browser connects to the Supabase proxy, not directly to Gemini Live.
+
+For Supabase, set the server-side Vertex AI secrets before deploying the function:
+
+```bash
+supabase secrets set \
+  GOOGLE_CLOUD_PROJECT=absolute-seer-399419 \
+  GOOGLE_CLOUD_LOCATION=us-central1 \
+  GOOGLE_SERVICE_ACCOUNT_JSON='{"type":"service_account","project_id":"absolute-seer-399419",...}'
+
+supabase functions deploy vertex-gemini-live --no-verify-jwt
+```
+
+`VITE_GEMINI_API_KEY` and `VITE_GEMINI_LIVE_EPHEMERAL_TOKEN` are not used by the current Vertex AI proxy path. If the panel still switches back to **Disconnected**, first open the HTTPS proxy URL; `{"ok":true}` only confirms the non-WebSocket route is deployed. Then check Supabase logs for WebSocket requests with `connection: Upgrade`; `GET | 502` there means the WebSocket upgrade path is still failing or the deployed function is not the latest version. See `docs/vertex-ai-gemini-live-proxy.md` for the full checklist.
 
 
 ## Deployment
