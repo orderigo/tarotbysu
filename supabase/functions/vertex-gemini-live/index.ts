@@ -1,3 +1,5 @@
+import { WebSocket as VertexWebSocket } from 'npm:ws@8.18.0';
+
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
@@ -6,7 +8,7 @@ const corsHeaders = {
 
 const DEFAULT_LOCATION = 'us-central1';
 const DEFAULT_MODEL = 'gemini-live-2.5-flash-native-audio';
-const DEFAULT_VERTEX_API_VERSION = 'v1beta1';
+const DEFAULT_VERTEX_API_VERSION = 'v1';
 const OAUTH_TOKEN_URL = 'https://oauth2.googleapis.com/token';
 const OAUTH_SCOPE = 'https://www.googleapis.com/auth/cloud-platform';
 
@@ -111,7 +113,7 @@ function normalizeLiveModel(model: string) {
   return model.includes('native-audio-preview') ? DEFAULT_MODEL : model;
 }
 
-function getVertexWebSocketUrl(location: string, accessToken: string) {
+function getVertexWebSocketUrl(location: string) {
   const apiVersion = Deno.env.get('VERTEX_LIVE_API_VERSION') || DEFAULT_VERTEX_API_VERSION;
   const apiHost = location && location !== 'global'
     ? `${location}-aiplatform.googleapis.com`
@@ -121,9 +123,9 @@ function getVertexWebSocketUrl(location: string, accessToken: string) {
   return vertexUrl.toString();
 }
 
-function closeBoth(browserSocket: WebSocket, vertexSocket?: WebSocket, code = 1000, reason = 'closed') {
+function closeBoth(browserSocket: WebSocket, vertexSocket?: VertexWebSocket, code = 1000, reason = 'closed') {
   try { if (browserSocket.readyState === WebSocket.OPEN) browserSocket.close(code, reason); } catch (_error) { /* noop */ }
-  try { if (vertexSocket?.readyState === WebSocket.OPEN) vertexSocket.close(code, reason); } catch (_error) { /* noop */ }
+  try { if (vertexSocket?.readyState === VertexWebSocket.OPEN) vertexSocket.close(code, reason); } catch (_error) { /* noop */ }
 }
 
 async function bridgeToVertex(browserSocket: WebSocket, url: URL) {
@@ -131,8 +133,10 @@ async function bridgeToVertex(browserSocket: WebSocket, url: URL) {
   const model = normalizeLiveModel(url.searchParams.get('model') || DEFAULT_MODEL);
   const project = url.searchParams.get('project') || Deno.env.get('GOOGLE_CLOUD_PROJECT') || '';
   const accessToken = await getAccessToken();
-  const vertexUrl = getVertexWebSocketUrl(location, accessToken);
-  const vertexSocket = new WebSocket(vertexUrl);
+  const vertexUrl = getVertexWebSocketUrl(location);
+  const vertexSocket = new VertexWebSocket(vertexUrl, {
+    headers: { Authorization: `Bearer ${accessToken}` }
+  });
 
   const pendingBrowserMessages: string[] = [];
   let vertexReady = false;
@@ -157,20 +161,21 @@ async function bridgeToVertex(browserSocket: WebSocket, url: URL) {
   browserSocket.onclose = () => closeBoth(browserSocket, vertexSocket);
   browserSocket.onerror = () => closeBoth(browserSocket, vertexSocket, 1011, 'Browser websocket error');
 
-  vertexSocket.onopen = () => {
+  vertexSocket.on('open', () => {
     vertexReady = true;
     while (pendingBrowserMessages.length > 0) vertexSocket.send(pendingBrowserMessages.shift()!);
-  };
-  vertexSocket.onmessage = (event) => {
-    if (browserSocket.readyState === WebSocket.OPEN) browserSocket.send(event.data);
-  };
-  vertexSocket.onclose = (event) => closeBoth(browserSocket, vertexSocket, event.code || 1000, event.reason || 'Vertex AI websocket closed');
-  vertexSocket.onerror = () => {
+  });
+  vertexSocket.on('message', (data) => {
+    if (browserSocket.readyState === WebSocket.OPEN) browserSocket.send(data.toString());
+  });
+  vertexSocket.on('close', (code, reason) => closeBoth(browserSocket, vertexSocket, code || 1000, reason?.toString() || 'Vertex AI websocket closed'));
+  vertexSocket.on('error', (error) => {
+    console.error('Vertex AI websocket error:', error);
     if (browserSocket.readyState === WebSocket.OPEN) {
       browserSocket.send(JSON.stringify({ error: 'Vertex AI websocket error. Verify the model name, location, API enablement, and service account IAM permissions.' }));
     }
     closeBoth(browserSocket, vertexSocket, 1011, 'Vertex AI websocket error');
-  };
+  });
 }
 
 async function handleRequest(req: Request) {
