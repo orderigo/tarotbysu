@@ -118,6 +118,29 @@ Supabase gateway rejects the upgrade before `Deno.upgradeWebSocket()` runs and
 the browser only reports a generic WebSocket connection failure.
 
 
+## Known deployment mismatch: `accessToken is not defined`
+
+If Supabase logs show this error:
+
+```text
+Vertex AI Gemini Live bridge failed: ReferenceError: accessToken is not defined
+    at getVertexWebSocketUrl ...
+```
+
+then the deployed Edge Function is running a mismatched version where
+`getVertexWebSocketUrl()` tries to use `accessToken` without receiving it as an
+argument. The current function takes the OAuth token explicitly as
+`oauthAccessToken`, validates it, and passes it from `bridgeToVertex()` after
+`getAccessToken()` succeeds. Redeploy the function and verify Supabase shows a
+new deployment version:
+
+```bash
+supabase functions deploy vertex-gemini-live --no-verify-jwt
+```
+
+After redeploy, the same log line should disappear. If the browser still fails,
+continue with the WebSocket checklist below.
+
 ## Diagnosing browser `WebSocket connection failed` errors
 
 A browser console message like this means the Supabase function did not complete

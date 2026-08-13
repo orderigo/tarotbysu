@@ -113,13 +113,14 @@ function normalizeLiveModel(model: string) {
   return model.includes('native-audio-preview') ? DEFAULT_MODEL : model;
 }
 
-function getVertexWebSocketUrl(location: string) {
+function getVertexWebSocketUrl(location: string, oauthAccessToken: string) {
+  if (!oauthAccessToken) throw new Error('Cannot open Vertex AI websocket without a Google OAuth access token.');
   const apiVersion = Deno.env.get('VERTEX_LIVE_API_VERSION') || DEFAULT_VERTEX_API_VERSION;
   const apiHost = location && location !== 'global'
     ? `${location}-aiplatform.googleapis.com`
     : 'aiplatform.googleapis.com';
   const vertexUrl = new URL(`wss://${apiHost}/ws/google.cloud.aiplatform.${apiVersion}.LlmBidiService/BidiGenerateContent`);
-  vertexUrl.searchParams.set('access_token', accessToken);
+  vertexUrl.searchParams.set('access_token', oauthAccessToken);
   return vertexUrl.toString();
 }
 
