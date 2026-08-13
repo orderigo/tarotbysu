@@ -1,5 +1,9 @@
-const DEFAULT_MODEL = 'gemini-2.5-flash-native-audio-preview-09-2025'
+const DEFAULT_MODEL = 'gemini-live-2.5-flash-native-audio'
 const DEFAULT_LOCATION = 'us-central1'
+
+const normalizeLiveModel = (model = DEFAULT_MODEL) => (
+  model?.includes('native-audio-preview') ? DEFAULT_MODEL : model
+)
 
 const base64ToUint8Array = (base64) => {
   const binary = window.atob(base64)
@@ -64,7 +68,7 @@ export class GeminiLiveVoiceAgent {
     this.vertexProxyUrl = vertexProxyUrl
     this.vertexProjectId = vertexProjectId
     this.vertexLocation = vertexLocation
-    this.model = model
+    this.model = normalizeLiveModel(model)
     this.getContext = getContext
     this.onStatus = onStatus
     this.onTranscript = onTranscript
@@ -92,7 +96,10 @@ export class GeminiLiveVoiceAgent {
     this.websocket.onopen = () => this.configureSession()
     this.websocket.onmessage = (event) => this.handleMessage(event)
     this.websocket.onerror = () => this.onStatus('Vertex AI Gemini Live proxy connection error. Check VITE_VERTEX_LIVE_PROXY_URL and proxy logs.')
-    this.websocket.onclose = () => this.onStatus('Vertex AI Voice Agent disconnected.')
+    this.websocket.onclose = (event) => {
+      const reason = event.reason ? ` (${event.reason})` : ''
+      this.onStatus(`Vertex AI Voice Agent disconnected${reason}.`)
+    }
     this.mediaStream = await navigator.mediaDevices.getUserMedia({audio: {echoCancellation: true, noiseSuppression: true, autoGainControl: true}})
     this.audioContext = new AudioContext()
     this.micSource = this.audioContext.createMediaStreamSource(this.mediaStream)
@@ -144,6 +151,10 @@ export class GeminiLiveVoiceAgent {
 
   async handleMessage(event) {
     const response = JSON.parse(event.data)
+    if (response.error) {
+      this.onStatus(response.error)
+      return
+    }
     const content = response.serverContent
     if (content?.inputTranscription?.text) this.onTranscript(`You: ${content.inputTranscription.text}`)
     if (content?.outputTranscription?.text) this.onTranscript(`Gemini: ${content.outputTranscription.text}`)
