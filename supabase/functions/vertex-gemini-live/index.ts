@@ -117,12 +117,6 @@ function getVertexWebSocketUrl(location: string, accessToken: string) {
     ? `${location}-aiplatform.googleapis.com`
     : 'aiplatform.googleapis.com';
   const vertexUrl = new URL(`wss://${apiHost}/ws/google.cloud.aiplatform.${apiVersion}.LlmBidiService/BidiGenerateContent`);
-  // Supabase Edge Runtime has historically rejected the non-standard
-  // WebSocket constructor headers option during the HTTP upgrade path, which
-  // surfaces to the browser as an empty 502. Google accepts OAuth bearer tokens
-  // in the access_token query parameter for WebSocket handshakes, so keep the
-  // outbound connection standards-compatible and avoid crashing the function
-  // before the browser receives a 101 Switching Protocols response.
   vertexUrl.searchParams.set('access_token', accessToken);
   return vertexUrl.toString();
 }

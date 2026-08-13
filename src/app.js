@@ -63,7 +63,7 @@ const ADMIN_EMAIL = 'shweaung4u@gmail.com'
 const VERTEX_LIVE_PROXY_URL = import.meta.env.VITE_VERTEX_LIVE_PROXY_URL
 const VERTEX_PROJECT_ID = import.meta.env.VITE_VERTEX_PROJECT_ID
 const VERTEX_LOCATION = import.meta.env.VITE_VERTEX_LOCATION || 'us-central1'
-const GEMINI_LIVE_MODEL = import.meta.env.VITE_GEMINI_LIVE_MODEL || 'gemini-2.5-flash-native-audio-preview-09-2025'
+const GEMINI_LIVE_MODEL = import.meta.env.VITE_GEMINI_LIVE_MODEL || 'gemini-live-2.5-flash-native-audio'
 const supabase = SUPABASE_URL && SUPABASE_ANON_KEY ? createClient(SUPABASE_URL, SUPABASE_ANON_KEY) : null
 
 const getSupabaseMessage = () => supabase

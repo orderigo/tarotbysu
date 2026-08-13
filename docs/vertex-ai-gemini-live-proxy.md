@@ -61,6 +61,44 @@ expect. Keep JWT verification disabled for this function (configured in
 Supabase gateway rejects the upgrade before `Deno.upgradeWebSocket()` runs and
 the browser only reports a generic WebSocket connection failure.
 
+
+## Diagnosing browser `WebSocket connection failed` errors
+
+A browser console message like this means the Supabase function did not complete
+the WebSocket upgrade, or the function crashed during the upgrade path:
+
+```text
+WebSocket connection to 'wss://<project-ref>.supabase.co/functions/v1/vertex-gemini-live?...' failed
+```
+
+Check these items in order:
+
+1. Because your HTTPS health check returns `{ "ok": true }`, the function path
+   is deployed and the non-WebSocket branch is reachable. Next confirm the
+   deployed function has JWT verification disabled for WebSocket upgrades. The browser
+   WebSocket API cannot send the Supabase `Authorization` header during the
+   upgrade, so a JWT-protected function is rejected by the Supabase gateway
+   before this function code runs.
+2. Redeploy after changing `supabase/config.toml`; local config changes do not
+   affect the hosted function until `supabase functions deploy vertex-gemini-live`
+   has completed successfully.
+3. Visit the HTTPS version of the function URL in a browser or with curl. A
+   healthy deployment returns the JSON health message from the non-WebSocket
+   branch. A 401/403 points to JWT/config deployment problems; a 404 points to a
+   wrong project ref, path, or undeployed function.
+4. If Supabase logs show `GET | 502` only for requests with
+   `connection: Upgrade`, redeploy this version of the function. It avoids
+   Node-only WebSocket clients because they can crash in the Supabase Edge
+   Runtime before the browser receives a `101 Switching Protocols` response.
+5. Check Supabase Edge Function logs for `GOOGLE_SERVICE_ACCOUNT_JSON` parsing,
+   Google OAuth token exchange, Vertex AI API enablement, model name, location,
+   or IAM permission errors. These happen after the browser socket opens and can
+   still appear in the console as a generic WebSocket failure.
+6. Keep the frontend model value on the GA native-audio model
+   `gemini-live-2.5-flash-native-audio`. Older `native-audio-preview` values are
+   normalized by the client and function, but using the current model directly
+   makes environment mismatches easier to spot.
+
 ## What the function does
 
 1. Runs with Supabase JWT verification disabled so browser WebSocket upgrades
@@ -70,9 +108,8 @@ the browser only reports a generic WebSocket connection failure.
    `https://www.googleapis.com/auth/cloud-platform`.
 4. Opens Vertex AI Gemini Live at the regional endpoint:
    `wss://<location>-aiplatform.googleapis.com/ws/google.cloud.aiplatform.v1beta1.LlmBidiService/BidiGenerateContent`.
-5. Sends the OAuth token to Vertex AI on the outbound WebSocket URL because
-   the Edge Runtime WebSocket constructor does not support custom upgrade
-   headers reliably.
+5. Sends the OAuth token to Vertex AI on the outbound WebSocket URL while
+   keeping the Supabase Edge Runtime connection path standards-compatible.
 6. Forwards browser `setup`, `client_content`, and `realtime_input.media_chunks`
    audio/video messages to Vertex AI.
 7. Forwards Vertex AI `serverContent` responses back to the browser for
