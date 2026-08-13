@@ -2203,3 +2203,277 @@ body {
   70% { box-shadow: 0 0 0 12px rgba(143, 255, 196, 0); }
   100% { box-shadow: 0 0 0 0 rgba(143, 255, 196, 0); }
 }
+
+/* ==========================================================================
+   AR Object Placement — modern card grid + admin card grid
+   ========================================================================== */
+
+.ar-object-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(132px, 1fr));
+  gap: 10px;
+  margin: 10px 0;
+  max-height: 220px;
+  overflow-y: auto;
+  padding: 4px 2px 2px;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(124, 224, 255, 0.4) transparent;
+}
+
+.ar-object-grid::-webkit-scrollbar {
+  width: 6px;
+}
+
+.ar-object-grid::-webkit-scrollbar-thumb {
+  border-radius: 999px;
+  background: rgba(124, 224, 255, 0.32);
+}
+
+.ar-object-card {
+  display: grid;
+  grid-template-rows: auto 1fr auto;
+  gap: 0;
+  padding: 0;
+  border: 1px solid rgba(124, 224, 255, 0.22);
+  border-radius: 18px;
+  overflow: hidden;
+  background: linear-gradient(160deg, rgba(7, 16, 36, 0.92), rgba(34, 26, 84, 0.88));
+  color: #f1f7ff;
+  text-align: left;
+  cursor: pointer;
+  transition: transform 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.ar-object-card:hover {
+  transform: translateY(-2px);
+  border-color: rgba(124, 224, 255, 0.55);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.4);
+}
+
+.ar-object-card:focus-visible {
+  outline: 2px solid #8fffc4;
+  outline-offset: 2px;
+}
+
+.ar-object-card--selected {
+  border-color: rgba(143, 255, 196, 0.85);
+  box-shadow: 0 0 0 1px rgba(143, 255, 196, 0.6), 0 10px 30px rgba(143, 255, 196, 0.18);
+}
+
+.ar-object-card__media {
+  position: relative;
+  display: block;
+  aspect-ratio: 4 / 3;
+  background: #0a1530;
+}
+
+.ar-object-card__media img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.ar-object-card__badge {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  font-size: 0.62rem;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #04121f;
+  background: linear-gradient(135deg, #8fffc4, #7ce0ff);
+}
+
+.ar-object-card__body {
+  display: grid;
+  gap: 2px;
+  padding: 9px 10px 4px;
+}
+
+.ar-object-card__category {
+  color: #ffc773;
+  font-size: 0.62rem;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+.ar-object-card__name {
+  font-size: 0.86rem;
+  font-weight: 800;
+  line-height: 1.25;
+}
+
+.ar-object-card__desc {
+  margin-top: 2px;
+  color: #b9cbe9;
+  font-size: 0.7rem;
+  line-height: 1.35;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.ar-object-card__footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 6px 10px 9px;
+}
+
+.ar-object-card__buy {
+  font-size: 0.64rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  color: #8fffc4;
+}
+
+.ar-object-card__buy--none {
+  color: #6f80a3;
+}
+
+.ar-object-card__cta {
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 0.68rem;
+  font-weight: 900;
+  color: #04121f;
+  background: linear-gradient(135deg, #7ce0ff, #f7fbff);
+}
+
+.ar-object-card--selected .ar-object-card__cta {
+  background: linear-gradient(135deg, #8fffc4, #7ce0ff);
+}
+
+.portal-panel__placement-row,
+.portal-panel__secondary-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.portal-panel__secondary-row {
+  margin-top: 6px;
+}
+
+.portal-panel__secondary-row button,
+.portal-panel__secondary-row .portal-panel__admin,
+.portal-panel__secondary-row .portal-panel__tour {
+  flex: 1 1 auto;
+  min-width: 92px;
+}
+
+/* Admin panel card grid (mirrors the placement cards) */
+.admin-card-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(168px, 1fr));
+  gap: 12px;
+  margin-top: 12px;
+}
+
+.admin-card {
+  display: grid;
+  grid-template-rows: auto 1fr;
+  border: 1px solid rgba(124, 224, 255, 0.2);
+  border-radius: 18px;
+  overflow: hidden;
+  background: rgba(6, 14, 31, 0.7);
+}
+
+.admin-card__media {
+  position: relative;
+  display: block;
+  aspect-ratio: 4 / 3;
+  background: #0a1530;
+}
+
+.admin-card__media img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.admin-card__badge {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  font-size: 0.6rem;
+  font-weight: 900;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #04121f;
+  background: linear-gradient(135deg, #ffd67e, #ff8f2e);
+}
+
+.admin-card__body {
+  display: grid;
+  gap: 3px;
+  padding: 10px 12px;
+}
+
+.admin-card__category {
+  color: #ffc773;
+  font-size: 0.62rem;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+.admin-card__name {
+  font-size: 0.86rem;
+  font-weight: 800;
+}
+
+.admin-card__desc {
+  color: #b9cbe9;
+  font-size: 0.7rem;
+  line-height: 1.35;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.admin-card__affiliate {
+  margin-top: 4px;
+  font-size: 0.7rem;
+}
+
+.admin-card__affiliate a {
+  color: #8fffc4;
+  font-weight: 700;
+}
+
+.admin-card__none {
+  color: #6f80a3;
+}
+
+.admin-form__preview {
+  display: grid;
+  gap: 4px;
+}
+
+.admin-form__preview-hint {
+  color: #8ea4c8;
+  font-size: 0.72rem;
+}
+
+/* Collapsed panel: keep the card grid compact but usable. */
+.portal-panel:not(.portal-panel--expanded) .ar-object-grid {
+  max-height: 132px;
+}
+
+.portal-panel:not(.portal-panel--expanded) .portal-panel__secondary-row {
+  flex-wrap: nowrap;
+}
