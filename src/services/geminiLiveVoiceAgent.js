@@ -49,6 +49,11 @@ const downsampleBuffer = (buffer, inputRate, outputRate = 16000) => {
 const normalizeWebSocketUrl = (url, params = {}) => {
   if (!url) return ''
   const websocketUrl = new URL(url, window.location.origin)
+  const legacyFunctionsMatch = websocketUrl.hostname.match(/^([^.]+)\.supabase\.co$/)
+  if (legacyFunctionsMatch && websocketUrl.pathname.startsWith('/functions/v1/')) {
+    websocketUrl.hostname = `${legacyFunctionsMatch[1]}.functions.supabase.co`
+    websocketUrl.pathname = websocketUrl.pathname.replace('/functions/v1/', '/')
+  }
   if (websocketUrl.protocol === 'http:') websocketUrl.protocol = 'ws:'
   if (websocketUrl.protocol === 'https:') websocketUrl.protocol = 'wss:'
   Object.entries(params).forEach(([key, value]) => {

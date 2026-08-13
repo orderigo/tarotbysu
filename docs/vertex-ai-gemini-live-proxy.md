@@ -23,9 +23,13 @@ VITE_GEMINI_LIVE_MODEL=gemini-live-2.5-flash-native-audio
 ```
 
 `VITE_VERTEX_LIVE_PROXY_URL` may be `https://` or `wss://`; the client normalizes
-HTTP(S) URLs to WebSocket protocols. The client appends `project`, `location`,
-and `model` query parameters so the Supabase function can open the matching
-Vertex AI Gemini Live session.
+HTTP(S) URLs to WebSocket protocols. Prefer the dedicated `functions.supabase.co`
+host for WebSockets. If an older dashboard URL such as
+`https://<project-ref>.supabase.co/functions/v1/vertex-gemini-live` is supplied,
+the client rewrites it to
+`wss://<project-ref>.functions.supabase.co/vertex-gemini-live` before opening the
+WebSocket. The client appends `project`, `location`, and `model` query parameters
+so the Supabase function can open the matching Vertex AI Gemini Live session.
 
 ## Required Supabase secrets
 
