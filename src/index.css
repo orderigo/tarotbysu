@@ -1198,13 +1198,16 @@ body {
   height: 100%;
   outline: none;
   touch-action: none;
+  z-index: 0;
+  position: absolute;
+  inset: 0;
 }
 
 .tour360__top-header {
   position: absolute;
   top: max(12px, env(safe-area-inset-top));
   left: 50%;
-  z-index: 2;
+  z-index: 5;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -1376,15 +1379,15 @@ body {
   position: absolute;
   top: calc(100% + 8px);
   right: 0;
-  z-index: 2;
+  z-index: 6;
   display: grid;
-  min-width: 156px;
+  min-width: 168px;
   gap: 8px;
   padding: 10px;
   border: 1px solid rgba(124, 224, 255, 0.28);
   border-radius: 18px;
-  background: rgba(2, 6, 23, 0.92);
-  box-shadow: 0 18px 42px rgba(0, 0, 0, 0.42);
+  background: rgba(2, 6, 23, 0.95);
+  box-shadow: 0 18px 42px rgba(0, 0, 0, 0.52);
   backdrop-filter: blur(14px);
 }
 
@@ -1680,7 +1683,7 @@ body {
 .tour360::after {
   position: absolute;
   inset: 0;
-  z-index: 1;
+  z-index: 0;
   pointer-events: none;
   content: '';
 }
