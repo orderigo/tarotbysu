@@ -19,7 +19,7 @@ supabase/functions/vertex-gemini-live/index.ts
 VITE_VERTEX_LIVE_PROXY_URL=https://your-project-ref.functions.supabase.co/vertex-gemini-live
 VITE_VERTEX_PROJECT_ID=your-google-cloud-project-id
 VITE_VERTEX_LOCATION=us-central1
-VITE_GEMINI_LIVE_MODEL=gemini-2.5-flash-native-audio-preview-09-2025
+VITE_GEMINI_LIVE_MODEL=gemini-live-2.5-flash-native-audio
 ```
 
 `VITE_VERTEX_LIVE_PROXY_URL` may be `https://` or `wss://`; the client normalizes
@@ -59,11 +59,11 @@ the browser only reports a generic WebSocket connection failure.
 
 1. Runs with Supabase JWT verification disabled so browser WebSocket upgrades
    can reach the function.
-2. Upgrades the browser request to WebSocket with `Deno.upgradeWebSocket()`.
+2. Handles `Upgrade` header casing defensively, then upgrades the browser request to WebSocket with `Deno.upgradeWebSocket()`.
 3. Uses `GOOGLE_SERVICE_ACCOUNT_JSON` to mint a Google OAuth access token for
    `https://www.googleapis.com/auth/cloud-platform`.
 4. Opens Vertex AI Gemini Live at the regional endpoint:
-   `wss://<location>-aiplatform.googleapis.com/ws/google.cloud.aiplatform.v1.LlmBidiService/BidiGenerateContent`.
+   `wss://<location>-aiplatform.googleapis.com/ws/google.cloud.aiplatform.v1beta1.LlmBidiService/BidiGenerateContent`.
 5. Sends the OAuth token to Vertex AI on the outbound WebSocket URL because
    the Edge Runtime WebSocket constructor does not support custom upgrade
    headers reliably.

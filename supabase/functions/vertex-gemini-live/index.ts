@@ -179,9 +179,10 @@ async function bridgeToVertex(browserSocket: WebSocket, url: URL) {
   };
 }
 
-Deno.serve((req) => {
+async function handleRequest(req: Request) {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders });
-  if (req.headers.get('upgrade') !== 'websocket') {
+  const upgrade = req.headers.get('upgrade') || '';
+  if (upgrade.toLowerCase() !== 'websocket') {
     return jsonResponse({
       ok: true,
       message: 'Use WebSocket to connect this Supabase Edge Function to Vertex AI Gemini Live.'
@@ -203,4 +204,8 @@ Deno.serve((req) => {
 
   EdgeRuntime.waitUntil(session);
   return response;
-});
+}
+
+export default {
+  fetch: handleRequest
+};
