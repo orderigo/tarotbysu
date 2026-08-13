@@ -48,6 +48,62 @@ The Google service account should have permission to call Vertex AI, such as
 `roles/aiplatform.user` on the Google Cloud project. Keep the JSON key only in
 Supabase secrets; never place it in a `VITE_` environment variable.
 
+
+## Production environment checklist
+
+### Vercel environment variables
+
+Set these in Vercel for the web app. They are public browser configuration, so
+only `VITE_` values belong here:
+
+```env
+VITE_VERTEX_LIVE_PROXY_URL=https://lbgltzyqlmrwgxrewzuc.supabase.co/functions/v1/vertex-gemini-live
+VITE_VERTEX_PROJECT_ID=absolute-seer-399419
+VITE_VERTEX_LOCATION=us-central1
+VITE_GEMINI_LIVE_MODEL=gemini-live-2.5-flash-native-audio
+```
+
+Do not set `GOOGLE_SERVICE_ACCOUNT_JSON`, Google OAuth access tokens, or service
+account keys in Vercel. Also remove older direct-to-Gemini variables such as
+`VITE_GEMINI_API_KEY` and `VITE_GEMINI_LIVE_EPHEMERAL_TOKEN` for this Vertex AI
+proxy flow so the deployment does not mix two different Gemini Live connection
+paths.
+
+### Supabase Edge Function secrets
+
+Set these as Supabase secrets for the `vertex-gemini-live` function:
+
+```bash
+supabase secrets set \
+  GOOGLE_CLOUD_PROJECT=absolute-seer-399419 \
+  GOOGLE_CLOUD_LOCATION=us-central1 \
+  GOOGLE_SERVICE_ACCOUNT_JSON='{"type":"service_account","project_id":"absolute-seer-399419",...}'
+```
+
+`GOOGLE_SERVICE_ACCOUNT_JSON` must be the full JSON key for a Google Cloud
+service account in the `absolute-seer-399419` project. The JSON must include at
+least `client_email` and `private_key`; keep escaped `\n` sequences intact if
+you paste a single-line JSON value. The service account needs Vertex AI
+permissions, for example `roles/aiplatform.user`, and the Vertex AI API must be
+enabled in the same Google Cloud project.
+
+Optional Supabase secret:
+
+```bash
+supabase secrets set VERTEX_LIVE_API_VERSION=v1beta1
+```
+
+Leave it unset unless Google changes the Live API endpoint version you need to
+target; the function defaults to `v1beta1`.
+
+### Required deploy commands
+
+```bash
+supabase functions deploy vertex-gemini-live --no-verify-jwt
+```
+
+Then redeploy the Vercel app after changing any `VITE_` environment variable.
+
 ## Deploy
 
 ```bash
