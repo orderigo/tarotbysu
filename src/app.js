@@ -204,6 +204,7 @@ const DEFAULT_AR_OBJECTS = [
     category: 'Cultural',
     url: defaultObjectUrl,
     scale: 0.55,
+    previewImageUrl: '',
     description: 'Myanmar cultural 3D object for room decoration.',
   },
   {
@@ -213,6 +214,7 @@ const DEFAULT_AR_OBJECTS = [
     url: '',
     scale: 0.7,
     primitive: 'table',
+    previewImageUrl: '',
     description: 'Lightweight furniture placeholder when no GLB is uploaded.',
     affiliateUrl: '',
   },
@@ -233,11 +235,20 @@ const normalizeArObject = (item = {}) => ({
   name: item.name || 'Untitled furniture',
   category: item.category || 'Furniture',
   url: item.url || item.model_url || '',
+  previewImageUrl: item.previewImageUrl || item.preview_image_url || item.preview_image || '',
   scale: Number(item.scale) || 0.65,
   primitive: item.primitive || (item.model_url || item.url ? undefined : 'furniture'),
   description: item.description || 'Affiliate furniture for AR placement.',
   affiliateUrl: item.affiliateUrl || item.affiliate_url || '',
 })
+
+const PLACEHOLDER_OBJECT_SVG = 'data:image/svg+xml;utf8,' + encodeURIComponent(
+  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 240"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#13294b"/><stop offset="1" stop-color="#2a1d6b"/></linearGradient></defs><rect width="240" height="240" fill="url(#g)"/><g fill="none" stroke="#7ce0ff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M120 64 L176 96 L176 144 L120 176 L64 144 L64 96 Z"/><path d="M120 64 L120 176 M64 96 L176 144 M176 96 L64 144" opacity="0.55"/><path d="M120 96 L152 112 L120 128 L88 112 Z" fill="#8fffc4" fill-opacity="0.16"/></g></svg>'
+)
+
+const getObjectCardImage = (item) => item?.previewImageUrl
+  || (item?.url && /\.(glb|gltf)(\?|#|$)/i.test(item.url) ? '' : item.url)
+  || PLACEHOLDER_OBJECT_SVG
 
 const getArObjectCatalog = () => [...DEFAULT_AR_OBJECTS, ...getStoredArObjects().map(normalizeArObject)]
 
@@ -245,7 +256,7 @@ const loadRemoteArObjects = async () => {
   if (!supabase) return getArObjectCatalog()
   const {data, error} = await supabase
     .from('ar_objects')
-    .select('id, name, category, model_url, affiliate_url, scale, description')
+    .select('id, name, category, model_url, preview_image_url, affiliate_url, scale, description')
     .order('created_at', {ascending: false})
   if (error) {
     console.warn('Unable to load Supabase ar_objects', error)
@@ -270,14 +281,30 @@ const dispatchArObjectCatalog = () => {
 
 const createArObjectAdminPanel = ({onObjectsChange} = {}) => {
   let modal
-  const renderRows = () => getArObjectCatalog().map((item) => `
-    <tr>
-      <td>${escapeHtml(item.name)}</td>
-      <td>${escapeHtml(item.category || 'Decor')}</td>
-      <td>${item.url ? 'GLB/GLTF' : escapeHtml(item.primitive || 'Primitive')}</td>
-      <td>${item.affiliateUrl ? '<a href="' + escapeHtml(item.affiliateUrl) + '" target="_blank" rel="noopener noreferrer">Buy link</a>' : '—'}</td>
-    </tr>
-  `).join('')
+  const renderCard = (item) => {
+    const image = getObjectCardImage(item)
+    const safeName = escapeHtml(item.name)
+    const safeCategory = escapeHtml(item.category || 'Decor')
+    const safeId = escapeHtml(item.id)
+    const assetTag = item.url ? 'GLB/GLTF' : escapeHtml(item.primitive || 'Primitive')
+    const affiliate = item.affiliateUrl
+      ? `<a href="${escapeHtml(item.affiliateUrl)}" target="_blank" rel="noopener noreferrer">Buy link</a>`
+      : '<span class="admin-card__none">\u2014</span>'
+    return `
+      <article class="admin-card" data-admin-object-id="${safeId}">
+        <span class="admin-card__media">
+          <img src="${escapeHtml(image)}" alt="${safeName} preview" loading="lazy" onerror="this.src='${PLACEHOLDER_OBJECT_SVG}'">
+          <span class="admin-card__badge">${escapeHtml(assetTag)}</span>
+        </span>
+        <span class="admin-card__body">
+          <span class="admin-card__category">${safeCategory}</span>
+          <span class="admin-card__name">${safeName}</span>
+          <span class="admin-card__desc">${escapeHtml(item.description || '')}</span>
+          <span class="admin-card__affiliate">${affiliate}</span>
+        </span>
+      </article>`
+  }
+  const renderCards = () => getArObjectCatalog().map(renderCard).join('')
 
   const open = () => {
     modal?.remove()
@@ -288,17 +315,18 @@ const createArObjectAdminPanel = ({onObjectsChange} = {}) => {
         <button class="admin-panel__close" type="button" data-admin-close>&times;</button>
         <p class="admin-panel__note">Admin panel</p>
         <h2 id="ar-admin-title">AR Object Library</h2>
-        <p class="admin-panel__status">Only ${ADMIN_EMAIL} can manage this library. Add affiliate furniture GLB/GLTF URLs and buy links for 8th Wall SLAM ground placement.</p>
+        <p class="admin-panel__status">Only ${ADMIN_EMAIL} can manage this library. Add a 3D object (GLB/GLTF), an image preview, and an affiliate buy link for 8th Wall SLAM ground placement.</p>
         <form class="admin-login-form" data-ar-object-form>
           <label>Object name<input name="name" required placeholder="Burmese Chair / Pagoda Statue"></label>
           <label>Category<input name="category" placeholder="Furniture, Cultural, Decor"></label>
-          <label>GLB/GLTF URL<input name="url" type="url" placeholder="https://.../model.glb"></label>
+          <label>3D Object (GLB/GLTF) URL<input name="url" type="url" placeholder="https://.../model.glb"></label>
+          <label class="admin-form__preview">Image preview URL<input name="previewImageUrl" type="url" placeholder="https://.../preview.jpg"><span class="admin-form__preview-hint">Card thumbnail shown to users before placement.</span></label>
           <label>Affiliate Buy Link<input name="affiliateUrl" type="url" placeholder="https://partner-store.example/product"></label>
           <label>Scale<input name="scale" type="number" min="0.05" step="0.05" value="0.5"></label>
           <button type="submit">Add object</button>
         </form>
         <div class="admin-panel__toolbar"><button type="button" data-admin-refresh>Refresh Object Selector</button></div>
-        <table><thead><tr><th>Name</th><th>Category</th><th>Asset</th><th>Affiliate</th></tr></thead><tbody>${renderRows()}</tbody></table>
+        <div class="admin-card-grid" data-admin-object-grid>${renderCards()}</div>
       </div>`
     document.body.appendChild(modal)
     modal.querySelectorAll('[data-admin-close]').forEach((button) => button.addEventListener('click', () => modal.remove()))
@@ -306,11 +334,13 @@ const createArObjectAdminPanel = ({onObjectsChange} = {}) => {
     modal.querySelector('[data-ar-object-form]').addEventListener('submit', async (event) => {
       event.preventDefault()
       const form = new FormData(event.currentTarget)
+      const previewImageUrl = (form.get('previewImageUrl') || '').trim()
       const object = {
         id: `admin-${Date.now()}`,
         name: form.get('name'),
         category: form.get('category') || 'Decor',
         url: form.get('url') || '',
+        previewImageUrl,
         scale: Number(form.get('scale')) || 0.5,
         primitive: form.get('url') ? undefined : 'furniture',
         description: 'Admin-added affiliate AR furniture',
@@ -318,17 +348,43 @@ const createArObjectAdminPanel = ({onObjectsChange} = {}) => {
       }
       saveArObject(object)
       if (supabase) {
-        await supabase.from('ar_objects').insert({name: object.name, category: object.category, model_url: object.url, affiliate_url: object.affiliateUrl, scale: object.scale, description: object.description}).then(({error}) => {
+        await supabase.from('ar_objects').insert({name: object.name, category: object.category, model_url: object.url, preview_image_url: previewImageUrl, affiliate_url: object.affiliateUrl, scale: object.scale, description: object.description}).then(({error}) => {
           if (error) console.warn('Supabase ar_objects insert skipped/failed', error)
         })
       }
-      modal.querySelector('tbody').innerHTML = renderRows()
+      modal.querySelector('[data-admin-object-grid]').innerHTML = renderCards()
       event.currentTarget.reset()
       dispatchArObjectCatalog()
       onObjectsChange?.(getArObjectCatalog())
     })
   }
   return {open}
+}
+
+const renderArObjectCard = (item) => {
+  const image = getObjectCardImage(item)
+  const safeName = escapeHtml(item.name)
+  const safeCategory = escapeHtml(item.category || 'Decor')
+  const safeDesc = escapeHtml(item.description || '')
+  const safeId = escapeHtml(item.id)
+  const hasAffiliate = Boolean(item.affiliateUrl)
+  const assetTag = item.url ? '3D' : escapeHtml(item.primitive || 'Primitive')
+  return `
+    <button class="ar-object-card" type="button" data-ar-object-id="${safeId}" role="option" aria-selected="false" tabindex="0">
+      <span class="ar-object-card__media">
+        <img src="${escapeHtml(image)}" alt="${safeName} preview" loading="lazy" onerror="this.src='${PLACEHOLDER_OBJECT_SVG}'">
+        <span class="ar-object-card__badge">${assetTag}</span>
+      </span>
+      <span class="ar-object-card__body">
+        <span class="ar-object-card__category">${safeCategory}</span>
+        <span class="ar-object-card__name">${safeName}</span>
+        ${safeDesc ? `<span class="ar-object-card__desc">${safeDesc}</span>` : ''}
+      </span>
+      <span class="ar-object-card__footer">
+        ${hasAffiliate ? '<span class="ar-object-card__buy">Buy link</span>' : '<span class="ar-object-card__buy ar-object-card__buy--none">No link</span>'}
+        <span class="ar-object-card__cta">Select</span>
+      </span>
+    </button>`
 }
 
 const PORTAL_GUIDE_STOPS = [
@@ -1166,15 +1222,19 @@ const buildPortalOverlay = () => {
     <div class="portal-panel__content">
     <div class="portal-panel__tracking">
       <p>8th Wall SLAM Ground Tracking: <strong>Stable</strong> <span>\u2014 choose a floor point</span></p>
-      <label class="portal-panel__object-select">Object
-        <select data-ar-object-select>${objectCatalog.map((item) => `<option value="${escapeHtml(item.id)}">${escapeHtml(item.name)}</option>`).join('')}</select>
-      </label>
-      <button class="portal-panel__recenter" type="button">Choose floor point</button>
-      <button class="portal-panel__open" type="button">Place Object</button>
-      <a class="portal-panel__buy" href="#" target="_blank" rel="noopener noreferrer" hidden>Buy selected furniture</a>
-      <button class="portal-panel__capture" type="button">Take AR Photo</button>
-      <button class="portal-panel__admin" type="button">Admin Objects</button>
-      <button class="portal-panel__tour" type="button">360 Tour Mode</button>
+      <div class="ar-object-grid" data-ar-object-grid role="listbox" aria-label="AR object catalog">
+        ${objectCatalog.map(renderArObjectCard).join('')}
+      </div>
+      <div class="portal-panel__placement-row">
+        <button class="portal-panel__recenter" type="button">Choose floor point</button>
+        <button class="portal-panel__open" type="button">Place Object</button>
+        <a class="portal-panel__buy" href="#" target="_blank" rel="noopener noreferrer" hidden>Buy selected furniture</a>
+      </div>
+      <div class="portal-panel__secondary-row">
+        <button class="portal-panel__capture" type="button">Take AR Photo</button>
+        <button class="portal-panel__admin" type="button">Admin Objects</button>
+        <button class="portal-panel__tour" type="button">360 Tour Mode</button>
+      </div>
     </div>
     <div class="portal-voice" data-state="idle">
       <div>
@@ -1205,7 +1265,7 @@ const buildPortalOverlay = () => {
   const tourButton = panel.querySelector('.portal-panel__tour')
   const adminButton = panel.querySelector('.portal-panel__admin')
   const buyLink = panel.querySelector('.portal-panel__buy')
-  const objectSelect = panel.querySelector('[data-ar-object-select]')
+  const objectGrid = panel.querySelector('[data-ar-object-grid]')
   const recenterButton = panel.querySelector('.portal-panel__recenter')
   const openButton = panel.querySelector('.portal-panel__open')
   const captureButton = panel.querySelector('.portal-panel__capture')
@@ -1218,19 +1278,46 @@ const buildPortalOverlay = () => {
   const voiceTranscript = panel.querySelector('.portal-voice__transcript')
   let voiceEnabled = false
   let currentObjects = objectCatalog
+  let selectedObjectId = currentObjects[0]?.id || ''
+  const setSelectedCard = (id) => {
+    selectedObjectId = id
+    objectGrid.querySelectorAll('[data-ar-object-id]').forEach((card) => {
+      const active = card.dataset.arObjectId === id
+      card.setAttribute('aria-selected', String(active))
+      card.classList.toggle('ar-object-card--selected', active)
+      card.querySelector('.ar-object-card__cta').textContent = active ? 'Selected' : 'Select'
+    })
+  }
   const updateBuyLink = () => {
-    const object = currentObjects.find((item) => item.id === objectSelect.value)
+    const object = currentObjects.find((item) => item.id === selectedObjectId)
     buyLink.hidden = !object?.affiliateUrl
     if (object?.affiliateUrl) buyLink.href = object.affiliateUrl
     buyLink.textContent = object?.affiliateUrl ? `Buy ${object.name}` : 'Buy selected furniture'
   }
   const refreshObjectSelector = (objects = getArObjectCatalog()) => {
-    const selectedValue = objectSelect.value
     currentObjects = objects.map(normalizeArObject)
-    objectSelect.innerHTML = currentObjects.map((item) => `<option value="${escapeHtml(item.id)}">${escapeHtml(item.name)}</option>`).join('')
-    if (currentObjects.some((item) => item.id === selectedValue)) objectSelect.value = selectedValue
+    objectGrid.innerHTML = currentObjects.map(renderArObjectCard).join('')
+    if (!currentObjects.some((item) => item.id === selectedObjectId)) {
+      selectedObjectId = currentObjects[0]?.id || ''
+    }
+    setSelectedCard(selectedObjectId)
     updateBuyLink()
   }
+  objectGrid.addEventListener('click', (event) => {
+    const card = event.target.closest('[data-ar-object-id]')
+    if (!card) return
+    setSelectedCard(card.dataset.arObjectId)
+    updateBuyLink()
+    const object = currentObjects.find((item) => item.id === card.dataset.arObjectId)
+    window.dispatchEvent(new CustomEvent('ar-object-select', {detail: {object}}))
+  })
+  objectGrid.addEventListener('keydown', (event) => {
+    if (event.key !== 'Enter' && event.key !== ' ') return
+    const card = event.target.closest('[data-ar-object-id]')
+    if (!card) return
+    event.preventDefault()
+    card.click()
+  })
   const adminPanel = createArObjectAdminPanel({onObjectsChange: refreshObjectSelector})
   adminButton.hidden = true
   if (supabase) supabase.auth.getSession().then(async ({data}) => {
@@ -1282,12 +1369,6 @@ const buildPortalOverlay = () => {
     adminPanel.open()
   })
 
-  objectSelect.addEventListener('change', () => {
-    const object = currentObjects.find((item) => item.id === objectSelect.value)
-    updateBuyLink()
-    window.dispatchEvent(new CustomEvent('ar-object-select', {detail: {object}}))
-  })
-
   window.addEventListener('ar-object-catalog-change', (event) => refreshObjectSelector(event.detail.objects))
 
   recenterButton.addEventListener('click', () => {
@@ -1295,7 +1376,7 @@ const buildPortalOverlay = () => {
   })
 
   openButton.addEventListener('click', () => {
-    window.dispatchEvent(new CustomEvent('portal-open-request', {detail: {object: currentObjects.find((item) => item.id === objectSelect.value)}}))
+    window.dispatchEvent(new CustomEvent('portal-open-request', {detail: {object: currentObjects.find((item) => item.id === selectedObjectId)}}))
   })
 
   captureButton.addEventListener('click', () => {
@@ -1437,8 +1518,35 @@ const startVRPortal = () => {
   }, 500)
 }
 
+const openAdminPanelRoute = async () => {
+  if (!supabase) {
+    window.alert('Supabase is not configured. Set VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY to access the admin panel.')
+    return
+  }
+  const {data} = await supabase.auth.getSession()
+  const email = data.session?.user?.email || ''
+  if (email.toLowerCase() !== ADMIN_EMAIL) {
+    window.alert(`Admin access is restricted to ${ADMIN_EMAIL}. Please sign in with that account.`)
+    const authModal = createAuthModal({})
+    authModal.open('login')
+    return
+  }
+  await loadRemoteArObjects()
+  const adminPanel = createArObjectAdminPanel({onObjectsChange: () => loadRemoteArObjects()})
+  adminPanel.open()
+}
+
+const handleHashRoute = () => {
+  const hash = (window.location.hash || '').toLowerCase()
+  if (hash === '#admin' || hash.startsWith('#admin/')) {
+    openAdminPanelRoute()
+  }
+}
+
 const initializeApp = () => {
   start360TourMode()
+  handleHashRoute()
+  window.addEventListener('hashchange', handleHashRoute)
 }
 
 if (document.readyState === 'loading') {

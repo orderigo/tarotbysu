@@ -21,6 +21,7 @@ create table if not exists public.ar_objects (
   name text not null,
   category text not null default 'Furniture',
   model_url text,
+  preview_image_url text,
   affiliate_url text,
   scale numeric not null default 0.65,
   description text,
@@ -28,6 +29,10 @@ create table if not exists public.ar_objects (
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
+
+-- Idempotent migration for existing installs (modern AR object placement card UI).
+alter table public.ar_objects add column if not exists preview_image_url text;
+alter table public.ar_objects add column if not exists affiliate_url text;
 
 alter table public.profiles enable row level security;
 alter table public.portal_worlds enable row level security;

@@ -123,6 +123,19 @@ set role = 'admin'
 where email = 'you@example.com';
 ```
 
+
+
+### AR Object Placement အန္တရာယ် Admin Panel
+
+AR Object Placement ကို modern card UI ပြီး object တိုတေရာပေါ် preview image ပြီးလိုပြီးမှာပထမဆုံး affiliate link အပြင်းလုပ်ပါ။ Admin panel ကို အပြင်းအတွင်းသလို သလိုတွေလုပ်တာနဲ့ ပြီးတာနဲ့ `#admin` route ကို ပြီးပေါ် ပြီးပောနိုင်ပါတယ်။
+
+- App URL ကို `#admin` အပြင်းမှလုပ်ပါ။ (မျ္ `https://your-app.example/#admin`)
+- `src/app.js` ကို `ADMIN_EMAIL` အပြင်း email ပြီး sign in လုပ်ပာာပါမှ ပြီးပြီးမယ်။
+- 3D object (GLB/GLTF) URL, image preview URL နဲ့ affiliate buy link အပြင်းပြီးလုပ်ပါ။
+- Object တိုတေရာပေါ် card grid ကိုပြီးလိုပြီးမှာပထမဆုံးသတ်မှတ်ပါတယ်။
+
+Supabase `ar_objects` table ကို `preview_image_url` column အပြင်းပြီးလုပ်ပါ။ Existing installs ကို `docs/sql/ar_objects_preview_image.sql` အပြင်း run လုပ်ပါ။
+
 Future portal world config save/load features တွေအတွက် user တွေကို `editor` role ပေးနိုင်ပါတယ်။
 
 ```sql
