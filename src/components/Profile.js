@@ -143,7 +143,7 @@ export function createProfileModal(options = {}) {
     try {
       const { data: profile, error } = await supabase
         .from('profiles')
-        .select('*')
+        .select('id, email, role, status, created_at')
         .eq('id', resolvedUserId)
         .single();
 
