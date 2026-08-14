@@ -23,6 +23,15 @@ const supabaseServiceRoleKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY');
 const wavespeedApiKey = Deno.env.get('WAVESPEED_API_KEY');
 const tripoSplatEndpoint = Deno.env.get('TRIPOSPLAT_ENDPOINT') || 'https://api.wavespeed.ai/api/v3/tripo3d/triposplat/image-to-3d';
 
+// Vertex AI (Google Cloud) — default 360 image provider. Nano Banana Pro (gemini-3-pro-image-preview / nano-banana-pro)
+// is used when GOOGLE_APPLICATION_CREDENTIALS_JSON + GOOGLE_CLOUD_PROJECT are configured.
+// Fallback chain: Vertex AI nano-banana-pro -> CometAPI -> Snapgen.
+const vertexCredentialsJson = Deno.env.get('GOOGLE_APPLICATION_CREDENTIALS_JSON');
+const vertexProjectId = Deno.env.get('GOOGLE_CLOUD_PROJECT') || Deno.env.get('GOOGLE_PROJECT_ID');
+const vertexLocation = Deno.env.get('VERTEX_LOCATION') || 'us-central1';
+const vertexImageModel = Deno.env.get('VERTEX_IMAGE_MODEL') || 'gemini-3-pro-image-preview';
+const vertexEnabled = Boolean(vertexCredentialsJson && vertexProjectId);
+
 type GenerateRequest = {
   location?: string;
   userId?: string;
@@ -42,6 +51,15 @@ type GenerateRequest = {
   imageData?: string;
   captureType?: string;
   profileImageUrl?: string;
+  provider?: 'vertex' | 'cometapi' | 'snapgen' | 'auto';
+  forceFullPanorama?: boolean;
+  uploadPano?: {
+    imageData?: string;
+    imageUrl?: string;
+    name?: string;
+    transactionTime?: string;
+    isDefault?: boolean;
+  };
 };
 
 function jsonResponse(body: Record<string, unknown>, status = 200) {
@@ -212,17 +230,45 @@ async function generateSnapgenImage(prompt: string) {
   return imageUrlToBase64(imageUrl);
 }
 
-async function generateImage(prompt: string) {
-  try {
-    return { imageData: await generateCometImage(prompt), provider: 'cometapi' };
-  } catch (cometError) {
-    if (!snapgenApiKey) {
-      throw cometError;
-    }
+// Wrap any prompt with the forced full-360 equirectangular system prompt so
+// every provider output is a true 2:1 panorama, not a regular photo crop.
+function withForcedPanorama(prompt: string): string {
+  return `${FULL_PANO_SYSTEM_PROMPT}\n\n${prompt}`;
+}
 
-    console.warn('CometAPI image generation failed; falling back to Snapgen nano-banana-pro:', cometError);
-    return { imageData: await generateSnapgenImage(prompt), provider: 'snapgen' };
+// Provider chain: Vertex AI nano-banana-pro (default) -> CometAPI -> Snapgen.
+// `preferredProvider` lets a caller pin a provider; 'auto' uses the chain.
+async function generateImage(prompt: string, preferredProvider: 'vertex' | 'cometapi' | 'snapgen' | 'auto' = 'auto') {
+  const forced = withForcedPanorama(prompt);
+
+  // 1) Vertex AI (Google Cloud) — default provider.
+  if ((preferredProvider === 'auto' || preferredProvider === 'vertex') && vertexEnabled) {
+    try {
+      const imageData = await generateVertexImage(forced);
+      return { imageData, provider: 'vertex' as const };
+    } catch (vertexError) {
+      console.warn('Vertex AI image generation failed; falling back to CometAPI:', vertexError);
+      if (preferredProvider === 'vertex') throw vertexError;
+    }
   }
+
+  // 2) CometAPI fallback.
+  if (preferredProvider === 'auto' || preferredProvider === 'cometapi') {
+    try {
+      const imageData = await generateCometImage(forced);
+      return { imageData, provider: 'cometapi' as const };
+    } catch (cometError) {
+      if (!snapgenApiKey) throw cometError;
+      console.warn('CometAPI image generation failed; falling back to Snapgen nano-banana-pro:', cometError);
+      if (preferredProvider === 'cometapi') throw cometError;
+    }
+  }
+
+  // 3) Snapgen nano-banana-pro final fallback.
+  if (!snapgenApiKey) {
+    throw new Error('All 360 image providers failed and no Snapgen fallback key is configured');
+  }
+  return { imageData: await generateSnapgenImage(forced), provider: 'snapgen' as const };
 }
 
 
@@ -331,6 +377,140 @@ async function generateLayeredPanoramaData(prompt: string) {
     console.warn('Layered panorama metadata generation failed; using fallback data:', error);
     return getFallbackLayeredPanoramaData();
   }
+}
+
+// ---------------------------------------------------------------------------
+// Forced full 360 equirectangular panorama system prompt.
+// Every image-generation provider (Vertex AI nano-banana-pro, CometAPI, Snapgen)
+// receives this wrapper so the output is ALWAYS a complete 2:1 equirectangular
+// panorama covering front/back/left/right/up/down with no flat/portrait crops.
+// ---------------------------------------------------------------------------
+const FULL_PANO_SYSTEM_PROMPT = `You are a specialist equirectangular 360 panorama generator.
+CRITICAL OUTPUT CONTRACT (never violate):
+- Produce ONE single 2:1 aspect-ratio equirectangular 360-degree panoramic image.
+- The image MUST cover the full sphere: front, back, left, right, ceiling/up and floor/down, seamlessly stitched with no visible seams.
+- NEVER output a regular photo, portrait crop, letterboxed frame, collage, multiple images, UI chrome, text, watermarks or logos.
+- The horizontal field of view is exactly 360 degrees and the vertical field of view is exactly 180 degrees.
+- Horizon line stays on the vertical centre line; zenith is at the top edge, nadir/floor at the bottom edge.
+- Lighting and perspective are physically consistent across the entire sphere.
+If you cannot produce a true 360 panorama, return nothing.`;
+
+function buildForcedPanoramaPrompt(location: string, era?: string | null, extra?: string) {
+  const when = era ? ` during the ${era} period` : '';
+  const scene = extra ? `\nScene direction: ${extra}` : '';
+  return `${FULL_PANO_SYSTEM_PROMPT}
+
+Subject: ${location}${when}.${scene}
+Render a photorealistic, seamless 2:1 equirectangular 360-degree panorama of this subject.`;
+}
+
+// ---------------------------------------------------------------------------
+// Vertex AI (Google Cloud) access token via service-account JWT.
+// Used so the Edge Function can call the Vertex AI Gemini image endpoint
+// directly with nano-banana-pro without exposing credentials to the browser.
+// ---------------------------------------------------------------------------
+type VertexServiceAccount = {
+  client_email: string;
+  private_key: string;
+  token_uri?: string;
+};
+
+function base64UrlEncode(input: Uint8Array): string {
+  let binary = '';
+  for (let i = 0; i < input.length; i += 1) binary += String.fromCharCode(input[i]);
+  return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+function str2ab(str: string): Uint8Array {
+  const bytes = new Uint8Array(str.length);
+  for (let i = 0; i < str.length; i += 1) bytes[i] = str.charCodeAt(i) & 0xff;
+  return bytes;
+}
+
+async function importRsPrivateKey(pem: string): Promise<CryptoKey> {
+  const pemBody = pem
+    .replace(/-----BEGIN PRIVATE KEY-----/, '')
+    .replace(/-----END PRIVATE KEY-----/, '')
+    .replace(/\s+/g, '');
+  const der = Uint8Array.from(atob(pemBody), (c) => c.charCodeAt(0));
+  return crypto.subtle.importKey('pkcs8', der.buffer, { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' }, false, ['sign']);
+}
+
+async function getVertexAccessToken(): Promise<string> {
+  if (!vertexCredentialsJson) throw new Error('GOOGLE_APPLICATION_CREDENTIALS_JSON is not configured');
+  const creds = JSON.parse(vertexCredentialsJson) as VertexServiceAccount;
+  if (!creds.client_email || !creds.private_key) {
+    throw new Error('Service account JSON is missing client_email or private_key');
+  }
+  const now = Math.floor(Date.now() / 1000);
+  const claim = {
+    iss: creds.client_email,
+    scope: 'https://www.googleapis.com/auth/cloud-platform',
+    aud: creds.token_uri || 'https://oauth2.googleapis.com/token',
+    iat: now,
+    exp: now + 3600,
+  };
+  const header = { alg: 'RS256', typ: 'JWT' };
+  const unsigned = `${base64UrlEncode(str2ab(JSON.stringify(header)))}.${base64UrlEncode(str2ab(JSON.stringify(claim)))}`;
+  const key = await importRsPrivateKey(creds.private_key);
+  const signature = await crypto.subtle.sign('RSASSA-PKCS1-v1_5', key, str2ab(unsigned));
+  const jwt = `${unsigned}.${base64UrlEncode(new Uint8Array(signature))}`;
+  const tokenResponse = await fetch(creds.token_uri || 'https://oauth2.googleapis.com/token', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({
+      grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer',
+      assertion: jwt,
+    }),
+  });
+  const tokenData = await tokenResponse.json().catch(() => null);
+  if (!tokenResponse.ok || !tokenData?.access_token) {
+    throw new Error(`Vertex AI token exchange failed (${tokenResponse.status})`);
+  }
+  return tokenData.access_token as string;
+}
+
+function getVertexImageData(data: any): string | null {
+  const candidates = data?.candidates || [];
+  for (const candidate of candidates) {
+    const parts = candidate?.content?.parts || [];
+    for (const part of parts) {
+      const inline = part.inlineData || part.inline_data;
+      if (inline?.data) return inline.data;
+    }
+  }
+  return null;
+}
+
+async function generateVertexImage(prompt: string): Promise<string> {
+  if (!vertexEnabled) {
+    throw new Error('Vertex AI is not configured (set GOOGLE_APPLICATION_CREDENTIALS_JSON and GOOGLE_CLOUD_PROJECT)');
+  }
+  const accessToken = await getVertexAccessToken();
+  const endpoint = `https://${vertexLocation}-aiplatform.googleapis.com/v1/projects/${vertexProjectId}/locations/${vertexLocation}/publishers/google/models/${vertexImageModel}:generateContent`;
+  const response = await fetch(endpoint, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      contents: [{ role: 'user', parts: [{ text: prompt }] }],
+      generationConfig: {
+        responseModalities: ['IMAGE'],
+        aspectRatio: '2:1',
+      },
+    }),
+  });
+  const data = await response.json().catch(() => null);
+  if (!response.ok) {
+    throw new Error(`Vertex AI image generation failed (${response.status}): ${data?.error?.message || response.statusText}`);
+  }
+  const imageData = getVertexImageData(data);
+  if (!imageData) {
+    throw new Error('Vertex AI did not return image data');
+  }
+  return imageData;
 }
 
 function createPromptRequest(location: string, era?: string | null) {
@@ -683,7 +863,7 @@ Deno.serve(async (request) => {
 
     const prompt = customPrompt || await generateText(createPromptRequest(location!, payload.era));
     const layeredPanorama = await generateLayeredPanoramaData(prompt);
-    const imageGeneration = await generateImage(prompt);
+    const imageGeneration = await generateImage(prompt, payload.provider || 'auto');
     const imageData = imageGeneration.imageData;
     const publicId = `${customPrompt ? '360-custom' : '360'}-${userId}-${Date.now()}`;
     const cloudinaryResult = await uploadToCloudinary(imageData, folder, publicId);

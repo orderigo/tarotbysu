@@ -12,6 +12,12 @@ import { PLYLoader } from 'three/addons/loaders/PLYLoader.js'
 import { saveCapturedImage, generateTravelPhotoFromImages, generate3DModelFromImage } from './services/360ImageService.js'
 import { createProfileModal, addProfileStyles } from './components/Profile.js'
 import { createGeminiLiveVoiceAgent } from './services/geminiLiveVoiceAgent.js'
+import {
+  loadDefaultPanoramas,
+  loadUserPanoramas,
+  uploadCustomPanorama,
+  PANO_DEFAULT_LIMIT,
+} from './services/panoramaCatalog.js'
 
 window.THREE = THREE
 
@@ -573,6 +579,32 @@ const start360TourMode = () => {
         <p data-voice-agent-transcript>Real-time panorama analysis and follow-up Q&A will appear here.</p>
       </div>
       <a class="tour360__download" href="#" download="360-tour-capture.png" hidden>Download photo</a>
+      <section class="pano-section" aria-labelledby="pano-default-title">
+        <div class="pano-section__header">
+          <div>
+            <p class="pano-section__eyebrow">Default Pano</p>
+            <h2 id="pano-default-title">Curated 360 Panoramas</h2>
+          </div>
+          <button class="pano-section__upload-toggle" type="button" data-pano-upload-toggle>Pano Upload Mode</button>
+        </div>
+        <div class="pano-grid" data-pano-default-grid role="list" aria-label="Default 360 panoramas">
+          <p class="pano-grid__hint">Loading default panoramas…</p>
+        </div>
+        <div class="pano-upload" data-pano-upload-panel hidden>
+          <p class="pano-upload__lead">Upload a custom 360 panorama. A transaction time keeps your panorama ordered (e.g. "1885", "Rainy season 1900").</p>
+          <form class="pano-upload__form" data-pano-upload-form>
+            <label class="pano-upload__file">
+              <span>Panorama image (2:1 equirectangular)</span>
+              <input type="file" name="file" accept="image/*" required>
+            </label>
+            <label>Name<input type="text" name="name" placeholder="Custom Yangon skyline"></label>
+            <label>Transaction time<input type="text" name="transactionTime" placeholder="1885"></label>
+            <label>Description<textarea name="description" rows="2" placeholder="Optional scene notes"></textarea></label>
+            <button type="submit" class="pano-upload__submit">Upload Panorama</button>
+          </form>
+          <div class="pano-grid pano-grid--uploads" data-pano-user-grid role="list" aria-label="Your uploaded panoramas"></div>
+        </div>
+      </section>
       </div>
     </div>
   `
@@ -880,6 +912,115 @@ const start360TourMode = () => {
     tourToggle.setAttribute('aria-expanded', String(expanded))
     tourToggle.textContent = expanded ? 'Hide' : 'Controls'
   }
+
+  // ----- Default Pano section + Pano Upload Mode -----
+  const panoDefaultGrid = overlay.querySelector('[data-pano-default-grid]')
+  const panoUserGrid = overlay.querySelector('[data-pano-user-grid]')
+  const panoUploadPanel = overlay.querySelector('[data-pano-upload-panel]')
+  const panoUploadToggle = overlay.querySelector('[data-pano-upload-toggle]')
+  const panoUploadForm = overlay.querySelector('[data-pano-upload-form]')
+
+  const PLACEHOLDER_PANO_SVG = 'data:image/svg+xml;utf8,' + encodeURIComponent(
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 160"><defs><linearGradient id="pg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#0a1530"/><stop offset="1" stop-color="#221a4f"/></linearGradient></defs><rect width="320" height="160" fill="url(#pg)"/><g fill="none" stroke="#7ce0ff" stroke-width="2" opacity="0.6"><circle cx="160" cy="80" r="46"/><path d="M160 34 L160 126 M114 80 L206 80"/></g></svg>'
+  )
+
+  const renderPanoCard = (pano) => {
+    const safeName = escapeHtml(pano.name)
+    const safeTime = escapeHtml(pano.transactionTime || '')
+    const safeDesc = escapeHtml(pano.description || '')
+    const safeUrl = escapeHtml(pano.imageUrl || '')
+    const safeId = escapeHtml(pano.id)
+    return `
+      <button class="pano-card" type="button" data-pano-id="${safeId}" data-pano-url="${safeUrl}" role="listitem">
+        <span class="pano-card__media">
+          <img src="${safeUrl || PLACEHOLDER_PANO_SVG}" alt="${safeName} preview" loading="lazy" onerror="this.src='${PLACEHOLDER_PANO_SVG}'">
+          ${safeTime ? `<span class="pano-card__time">${safeTime}</span>` : ''}
+        </span>
+        <span class="pano-card__body">
+          <span class="pano-card__name">${safeName}</span>
+          ${safeDesc ? `<span class="pano-card__desc">${safeDesc}</span>` : ''}
+        </span>
+      </button>`
+  }
+
+  const renderPanoGrid = (grid, panoramas, emptyMessage) => {
+    if (!grid) return
+    grid.innerHTML = panoramas.length
+      ? panoramas.map(renderPanoCard).join('')
+      : `<p class="pano-grid__hint">${escapeHtml(emptyMessage)}</p>`
+  }
+
+  const refreshDefaultPanos = async () => {
+    renderPanoGrid(panoDefaultGrid, [], 'Loading default panoramas…')
+    const panoramas = await loadDefaultPanoramas(PANO_DEFAULT_LIMIT)
+    renderPanoGrid(panoDefaultGrid, panoramas, 'No default panoramas yet. The admin can curate up to 5 via #admin/panoupload.')
+  }
+
+  const refreshUserPanos = async () => {
+    const userId = authModal.getSession()?.user?.id
+    if (!userId) { renderPanoGrid(panoUserGrid, [], 'Sign in to upload and view your custom panoramas.'); return }
+    const panoramas = await loadUserPanoramas(userId)
+    renderPanoGrid(panoUserGrid, panoramas, 'No uploaded panoramas yet. Upload one above.')
+  }
+
+  const loadPanoIntoViewer = (pano) => {
+    if (!pano?.imageUrl) return
+    applyLayeredPanorama({imageUrl: pano.imageUrl, locationPrompt: pano.name || 'Selected panorama'})
+    status.textContent = `Loaded "${pano.name}" into the 360 viewer.`
+  }
+
+  const handlePanoGridClick = (event) => {
+    const card = event.target.closest('[data-pano-id]')
+    if (!card) return
+    const url = card.dataset.panoUrl
+    const name = card.querySelector('.pano-card__name')?.textContent || 'Selected panorama'
+    loadPanoIntoViewer({imageUrl: url, name})
+  }
+
+  panoDefaultGrid?.addEventListener('click', handlePanoGridClick)
+  panoUserGrid?.addEventListener('click', handlePanoGridClick)
+
+  panoUploadToggle?.addEventListener('click', () => {
+    const willOpen = panoUploadPanel.hidden
+    panoUploadPanel.hidden = !willOpen
+    panoUploadToggle.textContent = willOpen ? 'Close Pano Upload' : 'Pano Upload Mode'
+    panoUploadToggle.setAttribute('aria-expanded', String(willOpen))
+    if (willOpen) refreshUserPanos()
+  })
+
+  panoUploadForm?.addEventListener('submit', async (event) => {
+    event.preventDefault()
+    const formEl = event.currentTarget
+    const submitButton = formEl.querySelector('.pano-upload__submit')
+    const formData = new FormData(formEl)
+    const file = formData.get('file')
+    const userId = authModal.getSession()?.user?.id
+    if (!userId) { status.textContent = 'Please sign in before uploading a panorama.'; return }
+    if (!file || !file.size) { status.textContent = 'Please choose a panorama image file.'; return }
+    submitButton.disabled = true
+    status.textContent = 'Uploading panorama…'
+    try {
+      const result = await uploadCustomPanorama(file, {
+        userId,
+        name: String(formData.get('name') || '').trim() || 'Custom Panorama',
+        description: String(formData.get('description') || '').trim(),
+        transactionTime: String(formData.get('transactionTime') || '').trim(),
+      })
+      status.textContent = 'Panorama uploaded and ready to load.'
+      formEl.reset()
+      await refreshUserPanos()
+      loadPanoIntoViewer(result.panorama)
+    } catch (error) {
+      status.textContent = error.message || 'Panorama upload failed.'
+    } finally {
+      submitButton.disabled = false
+    }
+  })
+
+  refreshDefaultPanos()
+  if (authModal.getSession()?.user?.id) refreshUserPanos()
+  // Live-refresh the Default Pano grid when the admin curates the catalog via #admin/panoupload.
+  window.addEventListener('pano-default-catalog-change', refreshDefaultPanos)
 
   tourToggle.addEventListener('click', () => {
     setTourControlsExpanded(!hud.classList.contains('tour360__hud--expanded'))
@@ -1536,9 +1677,128 @@ const openAdminPanelRoute = async () => {
   adminPanel.open()
 }
 
+// Admin route for curating the Default Pano catalog (up to 5 panoramas).
+// Opens a modal that uploads a panorama to the `panoramas` storage bucket
+// and inserts a row into `default_panoramas` with an optional transaction time.
+const createPanoUploadAdminPanel = ({onCatalogChange} = {}) => {
+  let modal
+  const renderCatalog = async () => {
+    const tbody = modal?.querySelector('[data-pano-admin-tbody]')
+    if (!tbody || !supabase) return
+    const {data, error} = await supabase
+      .from('default_panoramas')
+      .select('id, name, transaction_time, image_url, sort_order, is_active')
+      .order('sort_order', {ascending: true, nullsFirst: false})
+      .order('created_at', {ascending: false})
+    if (error) { tbody.innerHTML = `<tr><td colspan="4">${escapeHtml(error.message)}</td></tr>`; return }
+    tbody.innerHTML = (data || []).map((item) => `
+      <tr>
+        <td><img class="pano-admin__thumb" src="${escapeHtml(item.image_url)}" alt="${escapeHtml(item.name)}" loading="lazy"></td>
+        <td>${escapeHtml(item.name)}</td>
+        <td>${escapeHtml(item.transaction_time || '\u2014')}</td>
+        <td>
+          <button type="button" data-pano-admin-toggle="${escapeHtml(item.id)}">${item.is_active ? 'Hide' : 'Show'}</button>
+          <button type="button" data-pano-admin-delete="${escapeHtml(item.id)}">Delete</button>
+        </td>
+      </tr>`).join('') || '<tr><td colspan="4">No default panoramas yet. Upload up to 5 below.</td></tr>'
+    tbody.querySelectorAll('[data-pano-admin-toggle]').forEach((btn) => btn.addEventListener('click', async () => {
+      if (!supabase) return
+      await supabase.from('default_panoramas').update({is_active: !btn.textContent.includes('Hide') ? true : false}).eq('id', btn.dataset.panoAdminToggle)
+      renderCatalog()
+      onCatalogChange?.()
+    }))
+    tbody.querySelectorAll('[data-pano-admin-delete]').forEach((btn) => btn.addEventListener('click', async () => {
+      if (!supabase) return
+      await supabase.from('default_panoramas').delete().eq('id', btn.dataset.panoAdminDelete)
+      renderCatalog()
+      onCatalogChange?.()
+    }))
+  }
+
+  const open = () => {
+    modal?.remove()
+    modal = document.createElement('section')
+    modal.className = 'admin-panel admin-panel--pano'
+    modal.innerHTML = `
+      <div class="admin-panel__dialog" role="dialog" aria-modal="true" aria-labelledby="pano-admin-title">
+        <button class="admin-panel__close" type="button" data-admin-close>&times;</button>
+        <p class="admin-panel__note">Admin panel</p>
+        <h2 id="pano-admin-title">Default Pano Upload</h2>
+        <p class="admin-panel__status">Curate up to ${PANO_DEFAULT_LIMIT} default 360 panoramas shown in 360 Tour Mode. A transaction time keeps them ordered (e.g. "1885").</p>
+        <form class="admin-login-form" data-pano-admin-form>
+          <label>Image file<input type="file" name="file" accept="image/*" required></label>
+          <label>Name<input type="text" name="name" required placeholder="Bagan sunrise"></label>
+          <label>Transaction time<input type="text" name="transactionTime" placeholder="1885"></label>
+          <label>Sort order<input type="number" name="sortOrder" min="0" step="1" value="0"></label>
+          <button type="submit">Upload default panorama</button>
+        </form>
+        <table><thead><tr><th>Preview</th><th>Name</th><th>Time</th><th>Actions</th></tr></thead><tbody data-pano-admin-tbody></tbody></table>
+      </div>`
+    document.body.appendChild(modal)
+    modal.querySelectorAll('[data-admin-close]').forEach((btn) => btn.addEventListener('click', () => modal.remove()))
+    modal.querySelector('[data-pano-admin-form]').addEventListener('submit', async (event) => {
+      event.preventDefault()
+      if (!supabase) return
+      const {data: sessionData} = await supabase.auth.getSession()
+      const userId = sessionData?.session?.user?.id
+      if (!userId) { modal.querySelector('.admin-panel__status').textContent = 'Please sign in first.'; return }
+      const formData = new FormData(event.currentTarget)
+      const file = formData.get('file')
+      if (!file || !file.size) return
+      const status = modal.querySelector('.admin-panel__status')
+      status.textContent = 'Uploading default panorama…'
+      try {
+        const ext = (file.name || '').split('.').pop() || 'jpg'
+        const path = `default/${userId}/${Date.now()}-${(formData.get('name') || 'pano').toString().replace(/[^\w.-]+/g, '_')}.${ext}`
+        const {error: uploadError} = await supabase.storage.from('panoramas').upload(path, file, {contentType: file.type || 'image/jpeg', upsert: false})
+        if (uploadError) throw new Error(uploadError.message)
+        const {data: publicUrlData} = supabase.storage.from('panoramas').getPublicUrl(path)
+        const imageUrl = publicUrlData?.publicUrl
+        if (!imageUrl) throw new Error('Upload succeeded but no public URL returned.')
+        const {error: insertError} = await supabase.from('default_panoramas').insert({
+          name: String(formData.get('name') || '').trim(),
+          transaction_time: String(formData.get('transactionTime') || '').trim() || null,
+          image_url: imageUrl,
+          sort_order: Number(formData.get('sortOrder')) || 0,
+          is_active: true,
+          created_by: userId,
+        })
+        if (insertError) throw new Error(insertError.message)
+        status.textContent = 'Default panorama added.'
+        event.currentTarget.reset()
+        renderCatalog()
+        onCatalogChange?.()
+      } catch (error) {
+        status.textContent = error.message || 'Upload failed.'
+      }
+    })
+    renderCatalog()
+  }
+  return {open, refresh: renderCatalog}
+}
+
+const openPanoUploadAdminRoute = async () => {
+  if (!supabase) {
+    window.alert('Supabase is not configured. Set VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY to access the admin panel.')
+    return
+  }
+  const {data} = await supabase.auth.getSession()
+  const email = data.session?.user?.email || ''
+  if (email.toLowerCase() !== ADMIN_EMAIL) {
+    window.alert(`Admin access is restricted to ${ADMIN_EMAIL}. Please sign in with that account.`)
+    const authModal = createAuthModal({})
+    authModal.open('login')
+    return
+  }
+  const panoAdmin = createPanoUploadAdminPanel({onCatalogChange: () => window.dispatchEvent(new CustomEvent('pano-default-catalog-change'))})
+  panoAdmin.open()
+}
+
 const handleHashRoute = () => {
   const hash = (window.location.hash || '').toLowerCase()
-  if (hash === '#admin' || hash.startsWith('#admin/')) {
+  if (hash === '#admin/panoupload' || hash.startsWith('#admin/panoupload/')) {
+    openPanoUploadAdminRoute()
+  } else if (hash === '#admin' || hash.startsWith('#admin/')) {
     openAdminPanelRoute()
   }
 }
