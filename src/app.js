@@ -771,10 +771,18 @@ const start360TourMode = () => {
     context.drawImage(image, 0, 0, width, height)
     context.globalCompositeOperation = 'destination-in'
     const feather = layer.mask?.feather || 0
-    if (feather > 0 && layer.mask?.type !== 'full' && layer.mask?.type !== 'polygon') {
-      const gradient = context.createRadialGradient(width / 2, height / 2, Math.min(width, height) * 0.1, width / 2, height / 2, Math.max(width, height) * 0.7)
-      gradient.addColorStop(0, 'rgba(255,255,255,1)')
-      gradient.addColorStop(Math.max(0.72, 1 - feather), 'rgba(255,255,255,0.86)')
+    const maskType = layer.mask?.type
+    if (feather > 0 && maskType !== 'full' && maskType !== 'polygon') {
+      // Feather symmetrically around the mask band so the layer blends into the
+      // background without a hard seam. A canvas-centered radial gradient faded
+      // the band edges unevenly and produced visible halos against the backdrop.
+      const bandY = (layer.mask?.y ?? 0) * height
+      const bandH = Math.max((layer.mask?.height ?? 1) * height, 1)
+      const featherPx = Math.min(feather * height, bandH / 2)
+      const gradient = context.createLinearGradient(0, bandY, 0, bandY + bandH)
+      gradient.addColorStop(0, 'rgba(255,255,255,0)')
+      gradient.addColorStop(Math.min(0.5, featherPx / bandH), 'rgba(255,255,255,0.92)')
+      gradient.addColorStop(Math.max(0.5, 1 - featherPx / bandH), 'rgba(255,255,255,0.92)')
       gradient.addColorStop(1, 'rgba(255,255,255,0)')
       context.fillStyle = gradient
     } else {
@@ -881,18 +889,27 @@ const start360TourMode = () => {
     } else {
       camera.rotation.set(pitch, yaw, 0, 'YXZ')
     }
-    camera.position.set(pointerDepth.x * 1.4, pointerDepth.y * 0.7, Math.sin(performance.now() * 0.00045) * 0.35)
+    // Camera drifts slightly for a subtle living-room presence.
+    camera.position.set(
+      pointerDepth.x * 1.4,
+      pointerDepth.y * 0.7,
+      Math.sin(performance.now() * 0.00045) * 0.35
+    )
+    // Layered parallax: each layer stays fixed in world space (aligned with the
+    // background photosphere) and is shifted by a small depth-based offset
+    // opposite the camera look direction. Rotating/UV-panning the layer spheres
+    // by a fraction of yaw/pitch caused the masked bands to slide across the
+    // background, producing the visible seams and misalignment.
+    const cameraForward = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion)
     layeredPanoramaGroup.children.forEach((mesh) => {
       const layer = mesh.userData.layeredPanorama
-      if (!layer?.parallax || !mesh.material?.map) {
-        if (mesh.material) mesh.material.needsUpdate = true
-        return
-      }
-      mesh.material.map.offset.x = pointerDepth.x * layer.parallax
-      mesh.material.map.offset.y = pointerDepth.y * layer.verticalParallax
-      mesh.rotation.y = yaw * layer.parallax * 0.8
-      mesh.rotation.x = pitch * layer.verticalParallax * 0.8
-      mesh.material.needsUpdate = true
+      if (!layer) return
+      if (mesh.material) mesh.material.needsUpdate = true
+      // Keep the layer aligned with the background (no per-layer rotation).
+      mesh.rotation.set(0, 0, 0)
+      if (!layer.parallax || !mesh.material?.map) return
+      const depthFactor = (1 - (layer.depth ?? 1)) * 14
+      mesh.position.copy(cameraForward).multiplyScalar(-depthFactor * layer.parallax)
     })
     renderer.render(scene, camera)
     frameId = requestAnimationFrame(render)
