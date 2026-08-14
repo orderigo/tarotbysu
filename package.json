@@ -3,6 +3,8 @@
   "type": "module",
   "scripts": {
     "serve": "vite",
+    "tarot": "vite --open tarot.html",
+    "tarot:build": "vite build",
     "build": "vite build",
     "preview": "vite preview",
     "start:telegram": "node src/server/telegramServer.js",
