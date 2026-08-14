@@ -5,4 +5,12 @@ export default defineConfig({
   server: {
     allowedHosts: ['.ngrok-free.dev'],
   },
+  build: {
+    rollupOptions: {
+      input: {
+        main: 'index.html',
+        tarot: 'tarot.html',
+      },
+    },
+  },
 });
