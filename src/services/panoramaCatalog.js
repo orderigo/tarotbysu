@@ -10,6 +10,7 @@
 import { supabase } from '../lib/supabaseClient.js';
 
 const DEFAULT_PANO_LIMIT = 5;
+const PANORAMA_BUCKET = 'panoramas';
 
 function requireSupabaseClient() {
   if (!supabase) {
@@ -19,6 +20,25 @@ function requireSupabaseClient() {
 }
 
 const escapeStoragePath = (value) => String(value || '').replace(/[^\w.-]+/g, '_').slice(0, 80);
+
+/**
+ * Normalize a panorama object URL to the canonical public Supabase Storage form.
+ *
+ * Supabase public object URLs must use `/storage/v1/object/public/<bucket>/...`.
+ * A URL stored without the `/public/` segment (e.g. `/storage/v1/object/panoramas/...`)
+ * points at the authenticated object endpoint and returns HTTP 400 on an
+ * anonymous GET, so the 360 viewer / preview thumbnail cannot load it. This
+ * rewrites any panorama URL back to the public endpoint so the browser can load
+ * it without an auth token. Non-Supabase URLs (Cloudinary, bundled assets) are
+ * returned untouched.
+ */
+export function normalizePublicPanoramaUrl(url) {
+  if (!url || typeof url !== 'string') return url;
+  if (!/\/storage\/v1\/object\//i.test(url)) return url;
+  const publicSegment = '/storage/v1/object/public/';
+  if (url.includes(publicSegment)) return url;
+  return url.replace(/\/storage\/v1\/object\//i, publicSegment);
+}
 
 /**
  * Load the curated Default Pano catalog (public read, newest first).
@@ -41,7 +61,7 @@ export async function loadDefaultPanoramas(limit = DEFAULT_PANO_LIMIT) {
     id: String(item.id),
     name: item.name || 'Default Panorama',
     description: item.description || '',
-    imageUrl: item.image_url,
+    imageUrl: normalizePublicPanoramaUrl(item.image_url),
     transactionTime: item.transaction_time || '',
     sortOrder: item.sort_order ?? 0,
     source: 'default',
@@ -67,14 +87,14 @@ export async function uploadCustomPanorama(file, { userId, name, description, tr
   const path = `${userId}/${Date.now()}-${escapeStoragePath(name || 'pano')}.${ext}`;
   const { error: uploadError } = await client
     .storage
-    .from('panoramas')
+    .from(PANORAMA_BUCKET)
     .upload(path, file, { contentType: file.type || 'image/jpeg', upsert: false });
   if (uploadError) {
     throw new Error(`Panorama upload failed: ${uploadError.message}`);
   }
 
-  const { data: publicUrlData } = client.storage.from('panoramas').getPublicUrl(path);
-  const imageUrl = publicUrlData?.publicUrl;
+  const { data: publicUrlData } = client.storage.from(PANORAMA_BUCKET).getPublicUrl(path);
+  const imageUrl = normalizePublicPanoramaUrl(publicUrlData?.publicUrl);
   if (!imageUrl) throw new Error('Panorama uploaded but no public URL was returned.');
 
   const { data: saved, error: saveError } = await client
@@ -99,7 +119,7 @@ export async function uploadCustomPanorama(file, { userId, name, description, tr
       id: String(saved.id),
       name: saved.name,
       description: saved.description || '',
-      imageUrl: saved.image_url,
+      imageUrl: normalizePublicPanoramaUrl(saved.image_url),
       transactionTime: saved.transaction_time || '',
       source: 'upload',
     },
@@ -126,7 +146,7 @@ export async function loadUserPanoramas(userId) {
     id: String(item.id),
     name: item.name || 'Custom Panorama',
     description: item.description || '',
-    imageUrl: item.image_url,
+    imageUrl: normalizePublicPanoramaUrl(item.image_url),
     transactionTime: item.transaction_time || '',
     source: 'upload',
   }));
@@ -138,5 +158,6 @@ export default {
   loadDefaultPanoramas,
   uploadCustomPanorama,
   loadUserPanoramas,
+  normalizePublicPanoramaUrl,
   PANO_DEFAULT_LIMIT,
 };

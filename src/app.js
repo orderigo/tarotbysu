@@ -16,6 +16,7 @@ import {
   loadDefaultPanoramas,
   loadUserPanoramas,
   uploadCustomPanorama,
+  normalizePublicPanoramaUrl,
   PANO_DEFAULT_LIMIT,
 } from './services/panoramaCatalog.js'
 
@@ -797,7 +798,8 @@ const start360TourMode = () => {
     }
     window.dispatchEvent(new CustomEvent('tour360-panorama-context', {detail: activePanoramaContext}))
     const normalized = getLayeredPanoramaFromResult({layeredPanorama})
-    textureLoader.load(imageUrl, (baseTexture) => {
+    const panoramaUrl = normalizePublicPanoramaUrl(imageUrl)
+    textureLoader.load(panoramaUrl, (baseTexture) => {
       baseTexture.colorSpace = THREE.SRGBColorSpace
       sphere.material.map?.dispose?.()
       sphere.material.map = baseTexture
@@ -825,6 +827,9 @@ const start360TourMode = () => {
       status.textContent = normalized.layers.length > 1
         ? 'Segmented layered panorama loaded with inpaint/depth metadata for subtle parallax.'
         : '360 panorama loaded.'
+    }, undefined, (error) => {
+      console.error('360 Tour panorama texture failed to load', panoramaUrl, error)
+      status.textContent = 'Panorama image could not load (the storage URL returned an error). Make sure the panoramas bucket is public and the URL uses the public endpoint.'
     })
   }
 
@@ -1720,7 +1725,7 @@ const createPanoUploadAdminPanel = ({onCatalogChange} = {}) => {
     if (error) { tbody.innerHTML = `<tr><td colspan="4">${escapeHtml(error.message)}</td></tr>`; return }
     tbody.innerHTML = (data || []).map((item) => `
       <tr>
-        <td><img class="pano-admin__thumb" src="${escapeHtml(item.image_url)}" alt="${escapeHtml(item.name)}" loading="lazy"></td>
+        <td><img class="pano-admin__thumb" src="${escapeHtml(normalizePublicPanoramaUrl(item.image_url))}" alt="${escapeHtml(item.name)}" loading="lazy"></td>
         <td>${escapeHtml(item.name)}</td>
         <td>${escapeHtml(item.transaction_time || '\u2014')}</td>
         <td>
@@ -1780,7 +1785,7 @@ const createPanoUploadAdminPanel = ({onCatalogChange} = {}) => {
         const {error: uploadError} = await supabase.storage.from('panoramas').upload(path, file, {contentType: file.type || 'image/jpeg', upsert: false})
         if (uploadError) throw new Error(uploadError.message)
         const {data: publicUrlData} = supabase.storage.from('panoramas').getPublicUrl(path)
-        const imageUrl = publicUrlData?.publicUrl
+        const imageUrl = normalizePublicPanoramaUrl(publicUrlData?.publicUrl)
         if (!imageUrl) throw new Error('Upload succeeded but no public URL returned.')
         const {error: insertError} = await supabase.from('default_panoramas').insert({
           name: String(formData.get('name') || '').trim(),
