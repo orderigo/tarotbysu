@@ -2480,3 +2480,231 @@ body {
 .portal-panel:not(.portal-panel--expanded) .portal-panel__secondary-row {
   flex-wrap: nowrap;
 }
+
+/* ==========================================================================
+   360 Tour Mode — Default Pano section + Pano Upload Mode
+   ========================================================================== */
+.pano-section {
+  display: grid;
+  gap: 10px;
+  margin-top: 14px;
+  padding: 12px;
+  border: 1px solid rgba(124, 224, 255, 0.24);
+  border-radius: 20px;
+  background: linear-gradient(160deg, rgba(5, 12, 30, 0.66), rgba(26, 18, 64, 0.6));
+}
+
+.pano-section__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.pano-section__eyebrow {
+  margin: 0;
+  color: #ffc773;
+  font-size: 0.66rem;
+  font-weight: 900;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.pano-section h2 {
+  margin: 2px 0 0;
+  font-size: clamp(1.05rem, 3vw, 1.35rem);
+}
+
+.pano-section__upload-toggle {
+  flex: none;
+  border: 1px solid rgba(143, 255, 196, 0.4);
+  border-radius: 999px;
+  padding: 8px 12px;
+  color: #04121f;
+  font-weight: 900;
+  font-size: 0.74rem;
+  background: linear-gradient(135deg, #8fffc4, #7ce0ff);
+  cursor: pointer;
+}
+
+.pano-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(132px, 1fr));
+  gap: 10px;
+}
+
+.pano-grid--uploads {
+  margin-top: 4px;
+}
+
+.pano-grid__hint {
+  grid-column: 1 / -1;
+  margin: 0;
+  padding: 10px;
+  color: #b9cbe9;
+  font-size: 0.8rem;
+  border: 1px dashed rgba(124, 224, 255, 0.24);
+  border-radius: 14px;
+}
+
+.pano-card {
+  display: grid;
+  grid-template-rows: auto 1fr;
+  padding: 0;
+  border: 1px solid rgba(124, 224, 255, 0.22);
+  border-radius: 16px;
+  overflow: hidden;
+  background: rgba(6, 14, 31, 0.7);
+  color: #f1f7ff;
+  text-align: left;
+  cursor: pointer;
+  transition: transform 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.pano-card:hover {
+  transform: translateY(-2px);
+  border-color: rgba(143, 255, 196, 0.55);
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.4);
+}
+
+.pano-card:focus-visible {
+  outline: 2px solid #8fffc4;
+  outline-offset: 2px;
+}
+
+.pano-card__media {
+  position: relative;
+  display: block;
+  aspect-ratio: 2 / 1;
+  background: #0a1530;
+}
+
+.pano-card__media img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.pano-card__time {
+  position: absolute;
+  top: 6px;
+  left: 6px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 0.6rem;
+  font-weight: 900;
+  letter-spacing: 0.06em;
+  color: #04121f;
+  background: linear-gradient(135deg, #ffd67e, #ff8f2e);
+}
+
+.pano-card__body {
+  display: grid;
+  gap: 2px;
+  padding: 8px 10px;
+}
+
+.pano-card__name {
+  font-size: 0.78rem;
+  font-weight: 800;
+  line-height: 1.25;
+}
+
+.pano-card__desc {
+  color: #b9cbe9;
+  font-size: 0.66rem;
+  line-height: 1.3;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+/* Pano Upload Mode form */
+.pano-upload {
+  display: grid;
+  gap: 10px;
+  margin-top: 4px;
+  padding: 12px;
+  border: 1px solid rgba(143, 255, 196, 0.28);
+  border-radius: 18px;
+  background: rgba(2, 17, 31, 0.5);
+}
+
+.pano-upload[hidden] {
+  display: none;
+}
+
+.pano-upload__lead {
+  margin: 0;
+  color: #dce7ff;
+  font-size: 0.8rem;
+}
+
+.pano-upload__form {
+  display: grid;
+  gap: 10px;
+}
+
+.pano-upload__form label {
+  display: grid;
+  gap: 4px;
+  color: #dce7ff;
+  font-size: 0.78rem;
+  font-weight: 700;
+}
+
+.pano-upload__form input,
+.pano-upload__form textarea {
+  min-height: 40px;
+  border: 1px solid rgba(124, 224, 255, 0.28);
+  border-radius: 14px;
+  padding: 9px 12px;
+  color: #fff;
+  background: rgba(2, 9, 24, 0.86);
+}
+
+.pano-upload__file span {
+  font-size: 0.72rem;
+}
+
+.pano-upload__submit {
+  border: 0;
+  border-radius: 999px;
+  padding: 12px 16px;
+  color: #04121f;
+  font-weight: 900;
+  background: linear-gradient(135deg, #8fffc4, #7ce0ff);
+  cursor: pointer;
+}
+
+.pano-upload__submit:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* Admin panel: Default Pano upload */
+.admin-panel--pano .admin-panel__dialog {
+  width: min(820px, 100%);
+}
+
+.pano-admin__thumb {
+  width: 96px;
+  height: 48px;
+  object-fit: cover;
+  border-radius: 8px;
+  display: block;
+}
+
+@media (max-width: 520px) {
+  .pano-grid {
+    grid-template-columns: repeat(auto-fill, minmax(110px, 1fr));
+    gap: 8px;
+  }
+
+  .pano-section__header {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+}
