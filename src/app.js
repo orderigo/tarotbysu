@@ -618,7 +618,15 @@ const start360TourMode = () => {
   const scene = new THREE.Scene()
   const camera = new THREE.PerspectiveCamera(74, 1, 0.1, 1200)
   const textureLoader = new THREE.TextureLoader()
-  const texture = textureLoader.load(tourPanoramaUrl, () => renderer.render(scene, camera))
+  const texture = textureLoader.load(
+    tourPanoramaUrl,
+    () => renderer.render(scene, camera),
+    undefined,
+    (error) => {
+      console.error('360 Tour panorama texture failed to load', error)
+      status.textContent = 'Panorama image could not load. Check the asset URL or network connection.'
+    }
+  )
   texture.colorSpace = THREE.SRGBColorSpace
   const sphere = new THREE.Mesh(new THREE.SphereGeometry(500, 128, 80), new THREE.MeshBasicMaterial({map: texture, side: THREE.BackSide}))
   scene.add(sphere)
@@ -821,9 +829,12 @@ const start360TourMode = () => {
     onTranscript: (text) => { voiceTranscript.textContent = text }
   })
   const resize = () => {
-    renderer.setSize(canvas.clientWidth || window.innerWidth, canvas.clientHeight || window.innerHeight, false)
+    const width = Math.max(canvas.clientWidth || overlay.clientWidth || window.innerWidth, 1)
+    const height = Math.max(canvas.clientHeight || overlay.clientHeight || window.innerHeight, 1)
+    renderer.setSize(width, height, false)
     camera.aspect = renderer.domElement.width / Math.max(renderer.domElement.height, 1)
     camera.updateProjectionMatrix()
+    renderer.render(scene, camera)
   }
   const render = () => {
     if (gyroEnabled && gyroTarget) {
@@ -885,10 +896,21 @@ const start360TourMode = () => {
     setTourControlsExpanded(!hud.classList.contains('tour360__hud--expanded'))
   })
 
-  menuToggle.addEventListener('click', () => {
-    const expanded = menuList.hidden
-    menuList.hidden = !expanded
-    menuToggle.setAttribute('aria-expanded', String(expanded))
+  const setMenuOpen = (open) => {
+    menuList.hidden = !open
+    menuToggle.setAttribute('aria-expanded', String(open))
+  }
+  menuToggle.addEventListener('click', (event) => {
+    event.stopPropagation()
+    setMenuOpen(menuList.hidden)
+  })
+  overlay.addEventListener('click', (event) => {
+    if (!menuList.hidden && !menuList.contains(event.target) && event.target !== menuToggle) {
+      setMenuOpen(false)
+    }
+  })
+  window.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && !menuList.hidden) setMenuOpen(false)
   })
 
   overlay.querySelector('[data-auth-open="login"]').addEventListener('click', () => authModal.open('login'))
@@ -1147,6 +1169,11 @@ const start360TourMode = () => {
   window.addEventListener('deviceorientation', onOrientation)
   resize()
   render()
+
+  if ('ResizeObserver' in window) {
+    const resizeObserver = new ResizeObserver(() => resize())
+    resizeObserver.observe(overlay)
+  }
 }
 
 const buildHomePage = ({onExplore, onVRMode, onInteractiveTour}) => {
