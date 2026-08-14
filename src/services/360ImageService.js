@@ -141,7 +141,7 @@ export async function getMyLocations(userId, options = {}) {
     const to = (page + 1) * limit - 1;
     const selectLocations = () => client
       .from('user_locations')
-      .select('*')
+      .select('id, user_id, location_name, era, image_url, model_url, type, generated_at, created_at, metadata')
       .eq('user_id', userId);
 
     let { data, error } = await selectLocations()
@@ -186,7 +186,7 @@ export async function deleteLocation(locationId, userId) {
     const client = requireSupabaseClient();
     const { data: location, error: fetchError } = await client
       .from('user_locations')
-      .select('*')
+      .select('id, user_id, location_name, era, image_url, model_url, type, generated_at, created_at, metadata')
       .eq('id', locationId)
       .eq('user_id', userId)
       .single();
